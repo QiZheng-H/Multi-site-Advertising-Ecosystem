@@ -1,0 +1,491 @@
+{
+  "generatedAt": "2026-12-16T18:18:44.283Z",
+  "quickMode": false,
+  "environment": {
+    "node": "v24.15.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpuModel": "Apple M3 Pro",
+    "cpuCount": 11,
+    "totalMemoryGb": "18.0",
+    "durationSeconds": 10,
+    "users": 200
+  },
+  "modes": [
+    {
+      "mode": "multi",
+      "users": 200,
+      "campaigns": [
+        {
+          "id": 10,
+          "name": "压测-多计划-finance",
+          "topic": "finance"
+        },
+        {
+          "id": 11,
+          "name": "压测-多计划-tech",
+          "topic": "tech"
+        },
+        {
+          "id": 12,
+          "name": "压测-多计划-travel",
+          "topic": "travel"
+        },
+        {
+          "id": 13,
+          "name": "压测-多计划-culture",
+          "topic": "culture"
+        },
+        {
+          "id": 14,
+          "name": "压测-多计划-sports",
+          "topic": "sports"
+        },
+        {
+          "id": 15,
+          "name": "压测-多计划-food",
+          "topic": "food"
+        }
+      ],
+      "stages": [
+        {
+          "label": "决策-50rps",
+          "mode": "multi",
+          "targetRps": 50,
+          "durationSeconds": 10,
+          "mixed": false,
+          "scheduledDecisions": 500,
+          "completedDecisions": 500,
+          "filled": 500,
+          "noFill": 0,
+          "decisionErrors": 0,
+          "errorRate": 0,
+          "achievedDecisionRps": 49.87772683257116,
+          "wallSeconds": 10.024514583,
+          "latencyMs": {
+            "p50": 5.399916999999732,
+            "p95": 8.636375000000044,
+            "p99": 11.120167000000038,
+            "avg": 5.677541825999988,
+            "max": 18.695166999999856
+          },
+          "statusCounts": {
+            "200": 500
+          },
+          "followups": {
+            "confirm": {
+              "attempted": 0,
+              "ok": 0,
+              "duplicate": 0,
+              "error": 0
+            },
+            "click": {
+              "attempted": 0,
+              "ok": 0,
+              "error": 0
+            },
+            "event": {
+              "attempted": 0,
+              "ok": 0,
+              "counted": 0,
+              "error": 0
+            }
+          },
+          "totalHttpRequests": 500,
+          "throughputAllHttp": 49.87772683257116
+        },
+        {
+          "label": "决策-200rps",
+          "mode": "multi",
+          "targetRps": 200,
+          "durationSeconds": 10,
+          "mixed": false,
+          "scheduledDecisions": 2000,
+          "completedDecisions": 2000,
+          "filled": 2000,
+          "noFill": 0,
+          "decisionErrors": 0,
+          "errorRate": 0,
+          "achievedDecisionRps": 199.80110217862423,
+          "wallSeconds": 10.009954790999998,
+          "latencyMs": {
+            "p50": 4.11766599999828,
+            "p95": 7.957707999999911,
+            "p99": 11.22845899999993,
+            "avg": 4.161481898999991,
+            "max": 22.301290999999765
+          },
+          "statusCounts": {
+            "200": 2000
+          },
+          "followups": {
+            "confirm": {
+              "attempted": 0,
+              "ok": 0,
+              "duplicate": 0,
+              "error": 0
+            },
+            "click": {
+              "attempted": 0,
+              "ok": 0,
+              "error": 0
+            },
+            "event": {
+              "attempted": 0,
+              "ok": 0,
+              "counted": 0,
+              "error": 0
+            }
+          },
+          "totalHttpRequests": 2000,
+          "throughputAllHttp": 199.80110217862423
+        },
+        {
+          "label": "决策-500rps",
+          "mode": "multi",
+          "targetRps": 500,
+          "durationSeconds": 10,
+          "mixed": false,
+          "scheduledDecisions": 5000,
+          "completedDecisions": 5000,
+          "filled": 5000,
+          "noFill": 0,
+          "decisionErrors": 0,
+          "errorRate": 0,
+          "achievedDecisionRps": 499.4150289339219,
+          "wallSeconds": 10.011713124999998,
+          "latencyMs": {
+            "p50": 4.786583000000974,
+            "p95": 12.391208000000915,
+            "p99": 14.064374999998108,
+            "avg": 5.3193938603999875,
+            "max": 20.288832999998704
+          },
+          "statusCounts": {
+            "200": 5000
+          },
+          "followups": {
+            "confirm": {
+              "attempted": 0,
+              "ok": 0,
+              "duplicate": 0,
+              "error": 0
+            },
+            "click": {
+              "attempted": 0,
+              "ok": 0,
+              "error": 0
+            },
+            "event": {
+              "attempted": 0,
+              "ok": 0,
+              "counted": 0,
+              "error": 0
+            }
+          },
+          "totalHttpRequests": 5000,
+          "throughputAllHttp": 499.4150289339219
+        },
+        {
+          "label": "混合-200rps",
+          "mode": "multi",
+          "targetRps": 200,
+          "durationSeconds": 8,
+          "mixed": true,
+          "scheduledDecisions": 1600,
+          "completedDecisions": 1600,
+          "filled": 1600,
+          "noFill": 0,
+          "decisionErrors": 0,
+          "errorRate": 0,
+          "achievedDecisionRps": 199.63737430624252,
+          "wallSeconds": 8.014531375000002,
+          "latencyMs": {
+            "p50": 3.3642499999987194,
+            "p95": 9.252207999998063,
+            "p99": 12.381042000000889,
+            "avg": 3.7159755937499837,
+            "max": 13.60308399999849
+          },
+          "statusCounts": {
+            "200": 1600
+          },
+          "followups": {
+            "confirm": {
+              "attempted": 1116,
+              "ok": 1116,
+              "duplicate": 0,
+              "error": 0
+            },
+            "click": {
+              "attempted": 134,
+              "ok": 134,
+              "error": 0
+            },
+            "event": {
+              "attempted": 190,
+              "ok": 190,
+              "counted": 174,
+              "error": 0
+            }
+          },
+          "totalHttpRequests": 3040,
+          "throughputAllHttp": 379.3110111818608
+        }
+      ],
+      "verification": {
+        "reconciliation": {
+          "checkedAt": "2026-12-16T18:19:22.793Z",
+          "consistent": true,
+          "issues": [],
+          "totals": {
+            "campaignSpentCents": 2232,
+            "campaignReservedCents": 15968,
+            "ledgerCents": 2232,
+            "pendingDeliveries": 7984,
+            "ledgerEntries": 1116
+          }
+        },
+        "overcommittedCampaigns": 0,
+        "frequencyMismatchRows": [],
+        "ledgerDuplicates": {
+          "entries": 1116,
+          "distinctDeliveries": 1116
+        },
+        "totals": {
+          "c": 15,
+          "reserved": 15968,
+          "spent": 2232
+        },
+        "consistent": true
+      },
+      "serverErrors": [],
+      "databasePath": ".tmp/loadtest-multi-92764.sqlite"
+    },
+    {
+      "mode": "hot",
+      "users": 200,
+      "campaigns": [
+        {
+          "id": 10,
+          "name": "压测-单计划-tech",
+          "topic": "tech"
+        }
+      ],
+      "stages": [
+        {
+          "label": "决策-50rps",
+          "mode": "hot",
+          "targetRps": 50,
+          "durationSeconds": 10,
+          "mixed": false,
+          "scheduledDecisions": 500,
+          "completedDecisions": 500,
+          "filled": 500,
+          "noFill": 0,
+          "decisionErrors": 0,
+          "errorRate": 0,
+          "achievedDecisionRps": 49.89197452041809,
+          "wallSeconds": 10.021651874999996,
+          "latencyMs": {
+            "p50": 5.081917000003159,
+            "p95": 7.791833999996015,
+            "p99": 9.726999999998952,
+            "avg": 5.2196954880001725,
+            "max": 10.824249999997846
+          },
+          "statusCounts": {
+            "200": 500
+          },
+          "followups": {
+            "confirm": {
+              "attempted": 0,
+              "ok": 0,
+              "duplicate": 0,
+              "error": 0
+            },
+            "click": {
+              "attempted": 0,
+              "ok": 0,
+              "error": 0
+            },
+            "event": {
+              "attempted": 0,
+              "ok": 0,
+              "counted": 0,
+              "error": 0
+            }
+          },
+          "totalHttpRequests": 500,
+          "throughputAllHttp": 49.89197452041809
+        },
+        {
+          "label": "决策-200rps",
+          "mode": "hot",
+          "targetRps": 200,
+          "durationSeconds": 10,
+          "mixed": false,
+          "scheduledDecisions": 2000,
+          "completedDecisions": 2000,
+          "filled": 2000,
+          "noFill": 0,
+          "decisionErrors": 0,
+          "errorRate": 0,
+          "achievedDecisionRps": 199.73939832918884,
+          "wallSeconds": 10.013047084000005,
+          "latencyMs": {
+            "p50": 3.8891250000015134,
+            "p95": 7.718874999998661,
+            "p99": 11.055790999998862,
+            "avg": 4.03916337949994,
+            "max": 14.956333999994968
+          },
+          "statusCounts": {
+            "200": 2000
+          },
+          "followups": {
+            "confirm": {
+              "attempted": 0,
+              "ok": 0,
+              "duplicate": 0,
+              "error": 0
+            },
+            "click": {
+              "attempted": 0,
+              "ok": 0,
+              "error": 0
+            },
+            "event": {
+              "attempted": 0,
+              "ok": 0,
+              "counted": 0,
+              "error": 0
+            }
+          },
+          "totalHttpRequests": 2000,
+          "throughputAllHttp": 199.73939832918884
+        },
+        {
+          "label": "决策-500rps",
+          "mode": "hot",
+          "targetRps": 500,
+          "durationSeconds": 10,
+          "mixed": false,
+          "scheduledDecisions": 5000,
+          "completedDecisions": 5000,
+          "filled": 5000,
+          "noFill": 0,
+          "decisionErrors": 0,
+          "errorRate": 0,
+          "achievedDecisionRps": 499.0998360132626,
+          "wallSeconds": 10.018035749999996,
+          "latencyMs": {
+            "p50": 4.4742089999999735,
+            "p95": 11.659707999991952,
+            "p99": 13.36854100000346,
+            "avg": 4.922770845200007,
+            "max": 16.361707999996725
+          },
+          "statusCounts": {
+            "200": 5000
+          },
+          "followups": {
+            "confirm": {
+              "attempted": 0,
+              "ok": 0,
+              "duplicate": 0,
+              "error": 0
+            },
+            "click": {
+              "attempted": 0,
+              "ok": 0,
+              "error": 0
+            },
+            "event": {
+              "attempted": 0,
+              "ok": 0,
+              "counted": 0,
+              "error": 0
+            }
+          },
+          "totalHttpRequests": 5000,
+          "throughputAllHttp": 499.0998360132626
+        },
+        {
+          "label": "混合-200rps",
+          "mode": "hot",
+          "targetRps": 200,
+          "durationSeconds": 8,
+          "mixed": true,
+          "scheduledDecisions": 1600,
+          "completedDecisions": 1600,
+          "filled": 1600,
+          "noFill": 0,
+          "decisionErrors": 0,
+          "errorRate": 0,
+          "achievedDecisionRps": 199.70963467303747,
+          "wallSeconds": 8.011631500000004,
+          "latencyMs": {
+            "p50": 2.8612500000017462,
+            "p95": 8.755915999994613,
+            "p99": 11.244542000000365,
+            "avg": 3.3163589143753507,
+            "max": 12.960542000000714
+          },
+          "statusCounts": {
+            "200": 1600
+          },
+          "followups": {
+            "confirm": {
+              "attempted": 1110,
+              "ok": 1110,
+              "duplicate": 0,
+              "error": 0
+            },
+            "click": {
+              "attempted": 135,
+              "ok": 135,
+              "error": 0
+            },
+            "event": {
+              "attempted": 180,
+              "ok": 180,
+              "counted": 123,
+              "error": 0
+            }
+          },
+          "totalHttpRequests": 3025,
+          "throughputAllHttp": 377.57602805371147
+        }
+      ],
+      "verification": {
+        "reconciliation": {
+          "checkedAt": "2026-12-16T18:20:02.131Z",
+          "consistent": true,
+          "issues": [],
+          "totals": {
+            "campaignSpentCents": 2220,
+            "campaignReservedCents": 15980,
+            "ledgerCents": 2220,
+            "pendingDeliveries": 7990,
+            "ledgerEntries": 1110
+          }
+        },
+        "overcommittedCampaigns": 0,
+        "frequencyMismatchRows": [],
+        "ledgerDuplicates": {
+          "entries": 1110,
+          "distinctDeliveries": 1110
+        },
+        "totals": {
+          "c": 10,
+          "reserved": 15980,
+          "spent": 2220
+        },
+        "consistent": true
+      },
+      "serverErrors": [],
+      "databasePath": ".tmp/loadtest-hot-92764.sqlite"
+    }
+  ]
+}

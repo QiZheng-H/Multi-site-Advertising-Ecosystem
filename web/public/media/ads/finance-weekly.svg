@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" role="img" aria-label="每天十分钟 读懂财经">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#284c37"/><stop offset="1" stop-color="#10251c"/></linearGradient>
+    <radialGradient id="glow" cx=".86" cy=".16" r=".8"><stop offset="0" stop-color="#e7b56a" stop-opacity=".46"/><stop offset="1" stop-color="#e7b56a" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <rect width="960" height="540" fill="url(#glow)"/>
+  <g opacity=".16" stroke="#e7b56a" stroke-width="1"><path d="M0 90h960M0 180h960M0 270h960M0 360h960M0 450h960"/><path d="M120 0v540M240 0v540M360 0v540M480 0v540M600 0v540M720 0v540M840 0v540"/></g>
+  <circle cx="820" cy="128" r="150" fill="none" stroke="#e7b56a" stroke-opacity=".32" stroke-width="1.5"/>
+  <circle cx="820" cy="128" r="96" fill="none" stroke="#e7b56a" stroke-opacity=".24" stroke-width="1.5"/>
+  <text x="820" y="176" text-anchor="middle" font-family="Georgia,'Songti SC',serif" font-size="72" font-weight="600" fill="#e7b56a" opacity=".9">10 min</text>
+  <text x="64" y="84" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="19" fill="#e7b56a" letter-spacing="2">财经周刊 · 每日简报</text>
+  <text x="64" y="252" font-family="'Songti SC','STSong','Noto Serif SC',serif" font-size="100" font-weight="700" fill="#f5ecd9" letter-spacing="1"><tspan x="64" dy="0">每天十分钟</tspan><tspan x="64" dy="106">读懂财经</tspan></text>
+  <line x1="64" y1="448" x2="418" y2="448" stroke="#e7b56a" opacity=".45"/>
+  <text x="64" y="490" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="21" fill="#f5ecd9" opacity=".8">影响你钱包的三件事，早上七点准时抵达</text>
+  <text x="896" y="500" text-anchor="end" font-family="Georgia,serif" font-size="16" fill="#e7b56a" opacity=".7">ZHITOU ALLIANCE</text>
+</svg>

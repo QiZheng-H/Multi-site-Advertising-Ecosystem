@@ -1,0 +1,74 @@
+{
+  "shengyu-finance-1": {
+    "durationSeconds": 29.338,
+    "bytes": 246189,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:19.118Z"
+  },
+  "shengyu-finance-2": {
+    "durationSeconds": 29.175,
+    "bytes": 244674,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:20.192Z"
+  },
+  "shengyu-tech-1": {
+    "durationSeconds": 27.991,
+    "bytes": 236412,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:21.235Z"
+  },
+  "shengyu-tech-2": {
+    "durationSeconds": 27.283,
+    "bytes": 230429,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:22.298Z"
+  },
+  "shengyu-travel-1": {
+    "durationSeconds": 27.655,
+    "bytes": 233417,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:23.346Z"
+  },
+  "shengyu-travel-2": {
+    "durationSeconds": 28.467,
+    "bytes": 240127,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:24.414Z"
+  },
+  "shengyu-culture-1": {
+    "durationSeconds": 28.839,
+    "bytes": 243257,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:25.473Z"
+  },
+  "shengyu-culture-2": {
+    "durationSeconds": 28.131,
+    "bytes": 236353,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:26.525Z"
+  },
+  "shengyu-sports-1": {
+    "durationSeconds": 27.596,
+    "bytes": 230687,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:27.567Z"
+  },
+  "shengyu-sports-2": {
+    "durationSeconds": 25.983,
+    "bytes": 214477,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:28.585Z"
+  },
+  "shengyu-food-1": {
+    "durationSeconds": 25.449,
+    "bytes": 210475,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:29.600Z"
+  },
+  "shengyu-food-2": {
+    "durationSeconds": 28.328,
+    "bytes": 237959,
+    "voice": "Tingting",
+    "generatedAt": "2026-12-16T17:47:30.641Z"
+  }
+}

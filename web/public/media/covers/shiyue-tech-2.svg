@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" role="img" aria-label="芯片简史：从沙粒到智能时代">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e4260"/><stop offset=".55" stop-color="#0c1b2d"/><stop offset="1" stop-color="#07100c"/>
+    </linearGradient>
+    <linearGradient id="spine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect width="800" height="1000" fill="url(#bg)"/>
+  <g opacity=".14" stroke="#65d1e6" stroke-width="1"><path d="M0 120h800M0 240h800M0 360h800M0 480h800M0 600h800M0 720h800M0 840h800"/><path d="M120 0v1000M280 0v1000M440 0v1000M600 0v1000M760 0v1000"/></g>
+  <rect x="26" y="0" width="104" height="1000" fill="url(#spine)"/>
+  <text x="78" y="84" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="25" font-weight="600" fill="#e9f4f7" letter-spacing="8">拾页</text>
+  <text x="722" y="82" text-anchor="end" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="17" fill="#e9f4f7" opacity=".7" letter-spacing="2">电子技术</text>
+  <line x1="78" y1="112" x2="722" y2="112" stroke="#65d1e6" opacity=".4"/>
+  <g><text x="610" y="430" text-anchor="middle" font-family="Georgia,serif" font-size="330" font-weight="700" fill="#65d1e6" opacity=".18">T</text><line x1="470" y1="470" x2="740" y2="470" stroke="#65d1e6" opacity=".45"/><text x="605" y="452" text-anchor="middle" font-family="Georgia,serif" font-size="23" letter-spacing="6" fill="#65d1e6" opacity=".8">SHIYE BOOKS</text></g>
+  <text x="78" y="654" font-family="'Songti SC','STSong','Noto Serif SC',serif" font-size="66" font-weight="600" fill="#e9f4f7" letter-spacing="1"><tspan x="78" dy="0">芯片简史：从沙</tspan><tspan x="78" dy="72">粒到智能时代</tspan></text>
+  <text x="78" y="810" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="22" fill="#65d1e6" letter-spacing="1">一块小小硅片上的六十年</text>
+  <line x1="78" y1="900" x2="722" y2="900" stroke="#65d1e6" opacity=".35"/>
+  <text x="78" y="940" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="20" fill="#e9f4f7" opacity=".8">苏行 著</text>
+  <text x="722" y="940" text-anchor="end" font-family="Georgia,serif" font-size="18" fill="#65d1e6" opacity=".8">ZHITOU · SHIYE</text>
+</svg>

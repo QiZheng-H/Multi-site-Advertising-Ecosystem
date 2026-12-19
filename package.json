@@ -1,0 +1,31 @@
+{
+  "name": "zhitou-three-site-ad-alliance",
+  "version": "1.0.0",
+  "private": true,
+  "description": "知投 · 三站广告联盟｜多站点广告精准投放生态圈课程项目（拾页 · 昼报 · 声屿 + 共用管理后台）",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev:server": "node --watch server/index.js",
+    "dev:web": "npm --prefix web run dev",
+    "build": "npm --prefix web run build",
+    "reset-demo": "node server/seed.js --reset",
+    "reset-stats": "node scripts/reset-stats.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "test:recommendation": "node --test tests/recommendation.test.js",
+    "test:integration": "node --test --test-concurrency=1 tests/integration.test.js tests/scenarios.test.js",
+    "pretest:e2e": "npm run build",
+    "test:e2e": "node scripts/e2e.mjs",
+    "acceptance": "node scripts/acceptance.mjs",
+    "verify": "npm test && npm run acceptance && npm run test:e2e",
+    "loadtest": "node scripts/loadtest.mjs",
+    "generate-assets": "node scripts/generate-assets.mjs",
+    "generate-audio": "node scripts/generate-audio.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.56.1"
+  }
+}

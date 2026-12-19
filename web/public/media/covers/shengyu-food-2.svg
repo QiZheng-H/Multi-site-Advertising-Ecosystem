@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" role="img" aria-label="一个人吃饭，也要摆一双筷子">
+  <defs>
+    <radialGradient id="glow" cx=".68" cy=".22" r=".7"><stop offset="0" stop-color="#f4d498" stop-opacity=".35"/><stop offset="1" stop-color="#40261d" stop-opacity="0"/></radialGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#965332"/><stop offset="1" stop-color="#40261d"/></linearGradient>
+  </defs>
+  <rect width="800" height="1000" fill="url(#bg)"/>
+  <rect width="800" height="1000" fill="url(#glow)"/>
+  <circle cx="560" cy="250" r="250" fill="none" stroke="#f4d498" stroke-opacity=".25" stroke-width="1.5"/>
+  <circle cx="560" cy="250" r="186" fill="none" stroke="#f4d498" stroke-opacity=".18" stroke-width="1.5"/>
+  <circle cx="560" cy="250" r="122" fill="none" stroke="#f4d498" stroke-opacity=".14" stroke-width="1.5"/>
+  <text x="64" y="88" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="26" font-weight="600" fill="#f9efe0" letter-spacing="8">声屿</text>
+  <text x="736" y="84" text-anchor="end" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="18" fill="#f9efe0" opacity=".7" letter-spacing="4">PODCAST</text>
+  <g transform="translate(0 205)"><rect x="64" y="151" width="10" height="38" rx="5" fill="#f4d498" opacity="0.4"/><rect x="92" y="131" width="10" height="78" rx="5" fill="#f4d498" opacity="0.53"/><rect x="120" y="110" width="10" height="120" rx="5" fill="#f4d498" opacity="0.66"/><rect x="148" y="138" width="10" height="64" rx="5" fill="#f4d498" opacity="0.79"/><rect x="176" y="96" width="10" height="148" rx="5" fill="#f4d498" opacity="0.4"/><rect x="204" y="124" width="10" height="92" rx="5" fill="#f4d498" opacity="0.53"/><rect x="232" y="144" width="10" height="52" rx="5" fill="#f4d498" opacity="0.66"/><rect x="260" y="114" width="10" height="112" rx="5" fill="#f4d498" opacity="0.79"/><rect x="288" y="135" width="10" height="70" rx="5" fill="#f4d498" opacity="0.4"/><rect x="316" y="153" width="10" height="34" rx="5" fill="#f4d498" opacity="0.53"/><rect x="344" y="126" width="10" height="88" rx="5" fill="#f4d498" opacity="0.66"/><rect x="372" y="147" width="10" height="46" rx="5" fill="#f4d498" opacity="0.79"/><rect x="400" y="157" width="10" height="26" rx="5" fill="#f4d498" opacity="0.4"/></g>
+  <text x="64" y="470" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="21" fill="#f4d498" letter-spacing="3">晚饭之后</text>
+  <text x="64" y="590" font-family="'PingFang SC','STSong','Noto Serif SC',serif" font-size="56" font-weight="600" fill="#f9efe0" letter-spacing="1"><tspan x="64" dy="0">一个人吃饭，也要摆</tspan><tspan x="64" dy="62">一双筷子</tspan></text>
+  <line x1="64" y1="888" x2="736" y2="888" stroke="#f4d498" opacity=".4"/>
+  <text x="64" y="934" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="21" fill="#f9efe0" opacity=".78">主播 阿岚</text>
+  <text x="736" y="934" text-anchor="end" font-family="Georgia,serif" font-size="19" fill="#f4d498" opacity=".85">02 / SHENGYU</text>
+</svg>
