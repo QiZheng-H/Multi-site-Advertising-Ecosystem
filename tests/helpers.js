@@ -49,13 +49,16 @@ export async function createTestEnvironment(options = {}) {
     return { status: response.status, data, headers: response.headers };
   }
 
-  async function login(site, username, password) {
+  async function login(site, identifier, password) {
+    const email = String(identifier).includes('@')
+      ? String(identifier).trim().toLowerCase()
+      : `${String(identifier).trim().toLowerCase()}@zhitou.test`;
     const result = await call('/api/auth/login', {
       method: 'POST',
-      body: { site, username, password: password || (username === 'admin' ? 'admin123' : 'demo123') },
+      body: { site, email, password: password || (identifier === 'admin' ? 'admin123' : 'demo123') },
     });
     if (result.status !== 200) {
-      throw new Error(`login failed ${site}/${username}: ${result.status} ${JSON.stringify(result.data)}`);
+      throw new Error(`login failed ${site}/${identifier}: ${result.status} ${JSON.stringify(result.data)}`);
     }
     return result.data.token;
   }
@@ -69,10 +72,17 @@ export async function createTestEnvironment(options = {}) {
   function insertReader(username, { personalizationEnabled = true, displayName = username } = {}) {
     const result = db
       .prepare(
-        `INSERT INTO users (username, password_hash, display_name, role, personalization_enabled, consent_version, created_at)
-         VALUES (?, ?, ?, 'reader', ?, 1, ?)`,
+        `INSERT INTO users (username, email, password_hash, display_name, role, personalization_enabled, consent_version, created_at)
+         VALUES (?, ?, ?, ?, 'reader', ?, 1, ?)`,
       )
-      .run(username, TEST_PASSWORD_HASH, displayName, personalizationEnabled ? 1 : 0, new Date(seedNow).toISOString());
+      .run(
+        username,
+        `${String(username).trim().toLowerCase()}@zhitou.test`,
+        TEST_PASSWORD_HASH,
+        displayName,
+        personalizationEnabled ? 1 : 0,
+        new Date(seedNow).toISOString(),
+      );
     return Number(result.lastInsertRowid);
   }
 
@@ -119,6 +129,10 @@ export async function createTestEnvironment(options = {}) {
 }
 
 export function loginCredentials(username, role) {
-  if (username === 'admin') return { username, password: 'admin123' };
-  return { username, password: 'demo123' };
+  return {
+    email: String(username).includes('@')
+      ? String(username).trim().toLowerCase()
+      : `${String(username).trim().toLowerCase()}@zhitou.test`,
+    password: username === 'admin' ? 'admin123' : 'demo123',
+  };
 }

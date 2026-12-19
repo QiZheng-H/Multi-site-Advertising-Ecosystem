@@ -57,12 +57,13 @@ SQLite WAL（data/alliance.sqlite）
 | 主体 | 登录入口 | 会话上下文 | 说明 |
 | --- | --- | --- | --- |
 | 访客 | 自动 | `shiyue`/`zhoubao`/`shengyu` 之一 | `POST /api/auth/guest` 生成会话，不跨站 |
-| 联盟账号 | 任一内容站 | 对应站点 | 同一用户名可在多站分别登录，产生多个会话；每站 token 不同 |
+| 联盟账号 | 任一内容站 | 对应站点 | 用同一邮箱可在多站分别登录，产生多个会话；每站 token 不同，但指向同一账号 |
 | 后台账号 | `/admin/login` | `admin` | 仅 `admin`、`advertiser`、`publisher` 角色可登录；读者被拒绝 |
 | 平台管理员 | 同后台 | `admin` | 可进入全局范围、审核、实验室、决策日志 |
 
 - token 只在首次创建时返回给客户端，数据库只保存其哈希（`sessions.token_hash`）；Bearer token 失效或过期即未登录。
 - 内容站会话 30 天，后台会话 24 小时。内容站的访客会话和用户会话都绑定站点，跨站使用时必须重新建立或登录该站会话。
+- 登录统一以邮箱为账号标识：写入和查询先把邮箱转成小写，`users.email` 上有唯一索引，同一邮箱只有一个账号。用户在拾页、昼报、声屿分别用同一邮箱和密码登录时，服务端创建三个站点会话，但每个会话的 `user_id` 相同；兴趣画像、跨站频次和后台数据范围都以这个账号编号为准。`username` 保留为旧接口兼容字段，页面不再提交它。
 - 账号与站点会话分离，是“账号互通但站点会话独立”的实现；
 - 所有 `/api/auth/me` 返回的是公开会话对象，不包含密码哈希或 token 哈希。
 - 权限函数集中在 `server/services/helpers.js`：`requireContentSession`、`requireUserSession`、`requireBackoffice`、`requireAdmin`、`requireBackofficeRole`。服务层再次检查广告主组织、站长站点、计划归属，不能靠前端隐藏导航来防护。
@@ -86,7 +87,7 @@ SQLite WAL（data/alliance.sqlite）
 | `sites` / `topics` / `slots` | 三个内容站、六个共同主题、广告位规格与位置 |
 | `topic_mappings` | 站点本地栏目 → 联盟共同主题（每站 12 个栏目，共 36 条）；管理员修改时同步更新该栏目下内容的主题 |
 | `content` | 42 条内容：book/article/podcast；`meta_json` 存音频时长、演职员等本地元数据 |
-| `users` | 账号、密码哈希、角色、组织/站点归属、个性化开关、授权版本 |
+| `users` | 账号、唯一邮箱（登录标识）、密码哈希、角色、组织/站点归属、个性化开关、授权版本 |
 | `sessions` | 服务端会话；token 哈希、上下文、用户或访客类型、过期时间 |
 | `favorites` | 收藏库，天然跨站可用；关闭个性化时收藏仍可用，但不写贡献 |
 | `behavior_events` | 行为原始事件；event_id 唯一，记录是否计入（`counted`）、拒绝原因、业务日 |
@@ -108,6 +109,7 @@ SQLite WAL（data/alliance.sqlite）
 - `campaign_frequency`：`(campaign_id, frequency_key, business_date)` 主键，预占/曝光计数原子增减。
 - `ad_feedback`：`(campaign_id, subject_type, subject_key)` 唯一。
 - `behavior_events.event_id` 唯一；`interest_contributions.dedupe_key` 唯一；`favorites` 唯一。
+- `users.email` 通过 `lower(email)` 唯一索引和插入/更新触发器保证非空与大小写不敏感唯一；邮箱归一化后作为三站共同登录标识。
 - 所有写事务使用 `BEGIN IMMEDIATE`，失败 `ROLLBACK`；需条件更新时用 `WHERE` 与影响行数再确认，避免只读检查后再写造成竞态。
 
 业务日与时间：所有“自然日”统计和非北京时区的计算使用 Asia/Shanghai 业务日；存储时间戳统一为 UTC ISO 字符串，便于与任何数据库迁移。计划开始/结束时间会按日边界归一化，播客时长从内容 meta/音频 manifest 读取。
@@ -244,6 +246,7 @@ DRAFT ──submit──> PENDING_REVIEW ──APPROVE──> APPROVED(ACTIVE/PA
 
 - `openDatabase()` 总是先执行迁移：迁移列表里每条有 id 和 SQL，按顺序在事务中执行，成功后写入 `schema_migrations`。新库与旧库升级使用同一路径。
 - 种子在用户表为空时执行。`seedDatabase` 写入站点、主题、广告位、36 条主题映射、42 条内容、13 个账号、9 个计划、预置行为、内容/广告 API 需要的素材元数据。
+- 迁移 `002_email_login` 为已有数据库补充 `email` 列，把旧账号回填为 `<username>@zhitou.test`，再创建唯一索引和必填触发器；种子账号的邮箱与该规则一致，因此旧库升级后的演示邮箱和全新建库一致。
 - 内容封面/广告 SVG 由 `scripts/generate-assets.mjs` 生成；播客音频由 `scripts/generate-audio.mjs`（macOS `say`）生成，时长写入 `web/public/media/audio/manifest.json` 并进入内容 meta。
 - `npm run reset-demo` 关闭外键后清空数据、重置自增并重新 seed；`npm run reset-stats` 只清空请求、投放、流水、频次和会话，不删内容/计划/账号。两者都不是服务自动执行的动作，演示前手动运行。
 - 测试使用内存数据库、固定时钟（`TEST_NOW`）和随机令牌；种子行为与测试固定时钟一起验证“当前北京时间日期”的依赖，避免跨日漂移。
@@ -251,7 +254,7 @@ DRAFT ──submit──> PENDING_REVIEW ──APPROVE──> APPROVED(ACTIVE/PA
 ## 12. 验证策略
 
 - 纯函数：兴趣聚合、衰减、门槛、打分、排序在 `tests/recommendation.test.js` 中独立测试。
-- HTTP 集成：使用真实 HTTP 路由与内存库，覆盖角色/越权、行为去重、审核生命周期、点击/曝光/反馈、实验室只读和推荐原因。见 `tests/integration.test.js`。
+- HTTP 集成：使用真实 HTTP 路由与内存库，覆盖统一邮箱身份、角色/越权、行为去重、审核生命周期、点击/曝光/反馈、实验室只读和推荐原因。见 `tests/integration.test.js`。
 - 并发/竞态：`tests/scenarios.test.js` 用 `Promise.all` 制造预算、跨站频次、请求重试和暂停后的并发窗口，使用数据库结局而不是仅凭响应文案断言。
 - 浏览器：`scripts/e2e.mjs` 用真实 Chrome 操作页面，收集 console error，并验证 390px 视口无横向滚动。
 - 压测：`scripts/loadtest.mjs` 在独立进程中准备压测账号与高预算计划，按 50/200/500 RPS 施压，混合阶段追加曝光确认/点击/事件，结束后关闭服务并打开数据库校验账本、预算、频次。

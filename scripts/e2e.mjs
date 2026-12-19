@@ -82,18 +82,26 @@ async function waitForAdState(page, slotId, states = ['ad', 'fallback', 'empty',
   );
 }
 
-async function loginContent(page, baseUrl, site, accountName) {
+async function loginContent(page, baseUrl, site, accountName, shotName = null) {
   await page.goto(`${baseUrl}/${site}/login`, { waitUntil: 'domcontentloaded' });
   await page.locator('.demo-account', { hasText: accountName }).click();
+  const email = await page.locator('input[type=email]').inputValue();
+  assert(email.endsWith('@zhitou.test'), `${accountName} 的快捷登录应填入统一邮箱，实际为：${email}`);
+  if (shotName) await screenshot(page, shotName);
   await page.locator('button[type=submit]').click();
   await page.waitForURL(new RegExp(`/${site}/?$`), { timeout: 12000 });
+  return email;
 }
 
-async function loginAdmin(page, baseUrl, accountName = '平台管理员') {
+async function loginAdmin(page, baseUrl, accountName = '平台管理员', shotName = null) {
   await page.goto(`${baseUrl}/admin/login`, { waitUntil: 'domcontentloaded' });
   await page.locator('.demo-account', { hasText: accountName }).click();
+  const email = await page.locator('input[type=email]').inputValue();
+  assert(email.endsWith('@zhitou.test'), `后台快捷登录应填入统一邮箱，实际为：${email}`);
+  if (shotName) await screenshot(page, shotName);
   await page.locator('button[type=submit]').click();
   await page.waitForURL(/\/admin\/?$/, { timeout: 12000 });
+  return email;
 }
 
 async function screenshot(page, name, fullPage = false) {
@@ -198,7 +206,8 @@ async function main() {
     const linPage = await linContext.newPage();
     watchPage(linPage, 'xiaolin');
     await step('小林登录后，同一频道看到财经推广（跨站兴趣生效）', async () => {
-      await loginContent(linPage, baseUrl, 'zhoubao', '小林');
+      const linEmail = await loginContent(linPage, baseUrl, 'zhoubao', '小林', 'login-content-email.png');
+      assert(linEmail === 'xiaolin@zhitou.test', `小林应使用统一邮箱登录，实际：${linEmail}`);
       await linPage.goto(`${baseUrl}/zhoubao/channel/tech`, { waitUntil: 'domcontentloaded' });
       const slot = linPage.locator('[data-ad-slot="zhoubao_feed"]');
       await slot.scrollIntoViewIfNeeded();
@@ -233,7 +242,7 @@ async function main() {
     const baiPage = await baiContext.newPage();
     watchPage(baiPage, 'xiaobai');
     await step('小白的有效期试读与收藏形成兴趣，另一站的广告随之改变', async () => {
-      await loginContent(baiPage, baseUrl, 'shiyue', '空白账号');
+      const shiyueEmail = await loginContent(baiPage, baseUrl, 'shiyue', '空白账号');
       await baiPage.goto(`${baseUrl}/shiyue/book/shiyue-finance-1`, { waitUntil: 'domcontentloaded' });
       await baiPage.locator('[data-testid="favorite"]').waitFor();
       await baiPage.locator('[data-testid="favorite"]').click();
@@ -245,7 +254,9 @@ async function main() {
       assert((await baiPage.locator('[data-testid="read-result"]').innerText()).includes('+1'), '20 秒有效试读应贡献 +1');
       await screenshot(baiPage, 'shiyue-book-read.png');
 
-      await loginContent(baiPage, baseUrl, 'zhoubao', '空白账号');
+      const zhoubaoEmail = await loginContent(baiPage, baseUrl, 'zhoubao', '空白账号');
+      assert(shiyueEmail === zhoubaoEmail, '同一账号在三个站应使用同一邮箱登录');
+      assert(zhoubaoEmail === 'xiaobai@zhitou.test', `空白账号应使用 xiaobai@zhitou.test，实际：${zhoubaoEmail}`);
       await baiPage.goto(`${baseUrl}/zhoubao/channel/tech`, { waitUntil: 'domcontentloaded' });
       const slot = baiPage.locator('[data-ad-slot="zhoubao_feed"]');
       await slot.scrollIntoViewIfNeeded();
@@ -261,7 +272,7 @@ async function main() {
     const admin = await adminContext.newPage();
     watchPage(admin, 'admin');
     await step('管理员打开投放实验室：排除拾页贡献后结果立即改变', async () => {
-      await loginAdmin(admin, baseUrl);
+      await loginAdmin(admin, baseUrl, '平台管理员', 'login-admin-email.png');
       await admin.goto(`${baseUrl}/admin/lab`, { waitUntil: 'domcontentloaded' });
       await admin.locator('.winner-card h3').waitFor({ timeout: 12000 });
       await admin.waitForTimeout(400);

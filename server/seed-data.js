@@ -795,6 +795,7 @@ export const ADVERTISER_ORGS = [
 export const USERS = [
   {
     username: 'xiaolin',
+    email: 'xiaolin@zhitou.test',
     password: 'demo123',
     displayName: '小林',
     role: 'reader',
@@ -803,6 +804,7 @@ export const USERS = [
   },
   {
     username: 'xiaozhou',
+    email: 'xiaozhou@zhitou.test',
     password: 'demo123',
     displayName: '小周',
     role: 'reader',
@@ -811,6 +813,7 @@ export const USERS = [
   },
   {
     username: 'xiaobai',
+    email: 'xiaobai@zhitou.test',
     password: 'demo123',
     displayName: '空白账号',
     role: 'reader',
@@ -819,6 +822,7 @@ export const USERS = [
   },
   {
     username: 'advertiser_finance',
+    email: 'advertiser_finance@zhitou.test',
     password: 'demo123',
     displayName: '财经周刊 · 投放负责人',
     role: 'advertiser',
@@ -826,6 +830,7 @@ export const USERS = [
   },
   {
     username: 'advertiser_tech',
+    email: 'advertiser_tech@zhitou.test',
     password: 'demo123',
     displayName: '码上学院 · 投放负责人',
     role: 'advertiser',
@@ -833,6 +838,7 @@ export const USERS = [
   },
   {
     username: 'advertiser_travel',
+    email: 'advertiser_travel@zhitou.test',
     password: 'demo123',
     displayName: '一帧摄影 · 投放负责人',
     role: 'advertiser',
@@ -840,6 +846,7 @@ export const USERS = [
   },
   {
     username: 'advertiser_culture',
+    email: 'advertiser_culture@zhitou.test',
     password: 'demo123',
     displayName: '纸间文化 · 投放负责人',
     role: 'advertiser',
@@ -847,6 +854,7 @@ export const USERS = [
   },
   {
     username: 'advertiser_sports',
+    email: 'advertiser_sports@zhitou.test',
     password: 'demo123',
     displayName: '山野装备 · 投放负责人',
     role: 'advertiser',
@@ -854,15 +862,16 @@ export const USERS = [
   },
   {
     username: 'advertiser_food',
+    email: 'advertiser_food@zhitou.test',
     password: 'demo123',
     displayName: '工作日厨房 · 投放负责人',
     role: 'advertiser',
     organizationId: 'weekday_kitchen',
   },
-  { username: 'publisher_shiyue', password: 'demo123', displayName: '拾页 · 站长', role: 'publisher', siteId: 'shiyue' },
-  { username: 'publisher_zhoubao', password: 'demo123', displayName: '昼报 · 站长', role: 'publisher', siteId: 'zhoubao' },
-  { username: 'publisher_shengyu', password: 'demo123', displayName: '声屿 · 站长', role: 'publisher', siteId: 'shengyu' },
-  { username: 'admin', password: 'admin123', displayName: '联盟平台管理员', role: 'admin' },
+  { username: 'publisher_shiyue', email: 'publisher_shiyue@zhitou.test', password: 'demo123', displayName: '拾页 · 站长', role: 'publisher', siteId: 'shiyue' },
+  { username: 'publisher_zhoubao', email: 'publisher_zhoubao@zhitou.test', password: 'demo123', displayName: '昼报 · 站长', role: 'publisher', siteId: 'zhoubao' },
+  { username: 'publisher_shengyu', email: 'publisher_shengyu@zhitou.test', password: 'demo123', displayName: '声屿 · 站长', role: 'publisher', siteId: 'shengyu' },
+  { username: 'admin', email: 'admin@zhitou.test', password: 'admin123', displayName: '联盟平台管理员', role: 'admin' },
 ];
 
 /** A campaign template's creative copy is grouped by insertion slot family. */

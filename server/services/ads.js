@@ -1079,6 +1079,7 @@ export function createAdsService({ db, config, now, interest }) {
         id: context.userRow.id,
         displayName: context.userRow.display_name,
         username: context.userRow.username,
+        email: context.userRow.email,
         personalizationEnabled: Boolean(context.userRow.personalization_enabled),
         consentVersion: context.userRow.consent_version,
       },

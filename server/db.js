@@ -286,6 +286,28 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_ledger_site_date ON billing_ledger (site_id, business_date);
     `,
   },
+  {
+    id: '002_email_login',
+    sql: `
+      ALTER TABLE users ADD COLUMN email TEXT;
+      UPDATE users
+         SET email = lower(username) || '@zhitou.test'
+       WHERE email IS NULL OR trim(email) = '';
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (lower(email));
+      CREATE TRIGGER IF NOT EXISTS users_email_required_insert
+      BEFORE INSERT ON users
+      WHEN NEW.email IS NULL OR trim(NEW.email) = ''
+      BEGIN
+        SELECT RAISE(ABORT, 'email is required');
+      END;
+      CREATE TRIGGER IF NOT EXISTS users_email_required_update
+      BEFORE UPDATE OF email ON users
+      WHEN NEW.email IS NULL OR trim(NEW.email) = ''
+      BEGIN
+        SELECT RAISE(ABORT, 'email is required');
+      END;
+    `,
+  },
 ];
 
 export function openDatabase(filename) {

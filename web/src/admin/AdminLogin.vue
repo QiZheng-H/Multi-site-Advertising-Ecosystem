@@ -11,14 +11,14 @@ const router = useRouter();
 const session = computed(() => authStore.contexts.admin.session);
 const user = computed(() => session.value?.user || null);
 
-const username = ref('');
+const email = ref('');
 const password = ref('');
 const loading = ref(false);
 const switching = ref(false);
 const error = ref('');
 
 function fillAccount(account: (typeof DEMO_BACKOFFICE)[number]): void {
-  username.value = account.username;
+  email.value = account.email;
   password.value = account.password;
   error.value = '';
 }
@@ -26,14 +26,14 @@ function fillAccount(account: (typeof DEMO_BACKOFFICE)[number]): void {
 async function submit(): Promise<void> {
   if (loading.value) return;
   error.value = '';
-  if (!username.value.trim() || !password.value) {
-    error.value = '请输入账号和密码';
+  if (!email.value.trim() || !password.value) {
+    error.value = '请输入邮箱和密码';
     return;
   }
   loading.value = true;
   try {
-    await login('admin', username.value.trim(), password.value);
-    toast(`已进入联盟控制台，${user.value?.displayName || username.value}`, 'success');
+    await login('admin', email.value.trim(), password.value);
+    toast(`已进入联盟控制台，${user.value?.displayName || email.value.trim()}`, 'success');
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '';
     const safe = redirect.startsWith('/admin') && !redirect.startsWith('//') && !redirect.startsWith('/admin/login')
       ? redirect
@@ -51,7 +51,7 @@ async function switchAccount(): Promise<void> {
   switching.value = true;
   try {
     await logout('admin');
-    username.value = '';
+    email.value = '';
     password.value = '';
     error.value = '';
   } finally {
@@ -109,7 +109,7 @@ async function switchAccount(): Promise<void> {
         <template v-if="user">
           <div class="login-eyebrow">CONSOLE SESSION</div>
           <h2>你好，{{ user.displayName }}</h2>
-          <p class="login-lead">{{ user.roleLabel }} · @{{ user.username }}</p>
+          <p class="login-lead">{{ user.roleLabel }} · {{ user.email }}</p>
           <div class="logged-role">
             <span>{{ ROLE_LABELS[user.role] }}</span>
             <span v-if="user.organizationName">｜{{ user.organizationName }}</span>
@@ -127,19 +127,19 @@ async function switchAccount(): Promise<void> {
         <template v-else>
           <div class="login-eyebrow">ADMIN &amp; OPERATIONS</div>
           <h2>登录联盟控制台</h2>
-          <p class="login-lead">管理员、广告主与媒体站长使用同一个后台入口，进入后会按账号角色展示不同的导航与数据范围。</p>
+          <p class="login-lead">管理员、广告主与媒体站长用邮箱登录同一个后台入口，进入后会按账号角色展示不同的导航与数据范围。</p>
 
           <div v-if="error" class="inline-error login-error">{{ error }}</div>
 
           <form class="login-form" @submit.prevent="submit">
             <label class="field">
-              <span class="field-label">账号</span>
+              <span class="field-label">邮箱</span>
               <input
-                v-model="username"
+                v-model="email"
                 class="input"
-                type="text"
-                autocomplete="username"
-                placeholder="例如 admin 或 advertiser_finance"
+                type="email"
+                autocomplete="email"
+                placeholder="例如 admin@zhitou.test 或 advertiser_finance@zhitou.test"
                 :disabled="loading"
               />
             </label>
@@ -168,7 +168,7 @@ async function switchAccount(): Promise<void> {
             <div class="demo-grid">
               <button
                 v-for="account in DEMO_BACKOFFICE"
-                :key="account.username"
+                :key="account.email"
                 type="button"
                 class="demo-account"
                 @click="fillAccount(account)"
@@ -176,10 +176,10 @@ async function switchAccount(): Promise<void> {
                 <span class="demo-role" :class="`role-${account.role}`">{{ ROLE_LABELS[account.role] }}</span>
                 <strong>{{ account.label }}</strong>
                 <small>{{ account.note }}</small>
-                <span class="demo-username">@{{ account.username }} · {{ account.password }}</span>
+                <span class="demo-username">{{ account.email }} · {{ account.password }}</span>
               </button>
             </div>
-            <p class="demo-tip">读者账号（xiaolin / xiaozhou / xiaobai）请从内容站登录；管理后台不接受读者角色。</p>
+            <p class="demo-tip">读者邮箱（xiaolin@zhitou.test 等）请从内容站登录；管理后台不接受读者角色。</p>
           </div>
 
           <div class="login-links">
@@ -516,6 +516,8 @@ async function switchAccount(): Promise<void> {
   color: var(--accent);
   font-family: var(--font-mono);
   font-size: 9px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .demo-tip {

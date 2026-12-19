@@ -107,10 +107,10 @@ export async function refreshContext(context: Context): Promise<ContextAuthState
   return state;
 }
 
-export async function login(context: Context, username: string, password: string): Promise<SessionInfo> {
+export async function login(context: Context, email: string, password: string): Promise<SessionInfo> {
   const result = await apiPost<{ token: string; session: SessionInfo }>(null, '/api/auth/login', {
     site: context,
-    username,
+    email,
     password,
   });
   writeToken(context, result.token);

@@ -14,6 +14,7 @@ Authorization: Bearer <token>
 - 后台使用上下文 `admin`。只有 `admin`、`advertiser`、`publisher` 账号可以登录。
 - 访客会话（`kind=guest`）只能用于对应内容站；用户会话（`kind=user`）可以调用该站的用户接口。
 - 内容站 token 不能调用 `/api/admin/*`、`/api/campaigns/*` 或 `/api/backoffice/*`；后台 token 也不能替代内容站会话调用 `/api/ads/*`、`/api/events`、`/api/me/*`。
+- 登录标识统一为邮箱。三站共用同一份账号表，`email` 唯一且大小写不敏感；同一邮箱在三站登录后得到同一个 `user.id`，只是各站会话 token 不同。页面统一提交 `email`，旧的 `username` 请求字段仍作为兼容入口保留。
 - 登录成功响应：
 
 ```json
@@ -27,6 +28,7 @@ Authorization: Bearer <token>
     "user": {
       "id": 1,
       "username": "xiaolin",
+      "email": "xiaolin@zhitou.test",
       "displayName": "小林",
       "role": "reader",
       "roleLabel": "读者",
@@ -92,11 +94,12 @@ Authorization: Bearer <token>
 | 方法 | 路径 | 鉴权 | 请求体 / 说明 |
 | --- | --- | --- | --- |
 | POST | `/api/auth/guest` | 无 | `{ "site": "shiyue" }`，仅内容站，返回 `{ token, session }` |
-| POST | `/api/auth/login` | 无 | 内容站：`{ "site": "zhoubao", "username", "password" }`；后台：`{ "context": "admin", "username", "password" }`；也可以后台传递 `site: "admin"` |
+| POST | `/api/auth/login` | 无 | 内容站：`{ "site": "zhoubao", "email", "password" }`；后台：`{ "context": "admin", "email", "password" }`；也可以后台传递 `site: "admin"`。邮箱不区分大小写；旧调用可继续传 `username` |
 | GET | `/api/auth/me` | 任意有效 token | 返回 `{ session }` |
 | POST | `/api/auth/logout` | 任意有效 token | 删除当前会话并返回 `{ ok: true }` |
 
-- 登录只负责建立**当前上下文**的会话；用同一账号登录另一个内容站不会自动继承该站会话。
+- 登录只负责建立**当前上下文**的会话；用同一邮箱登录另一个内容站不会自动继承该站会话。三个站点分别登录同一邮箱时，每个会话的 `user.id` 相同。
+- 登录接口不会向邮箱发信或校验邮箱所有权；课程版使用预置邮箱和密码。真实注册、邮箱验证码属于未实现的生产扩展。
 - 登录接口按上下文拒绝读者进入后台（403 `FORBIDDEN`）；内容站则允许所有演示角色登录，其角色仍按账号实际角色返回。
 - token 过期后旧 token 返回 401，需要重新登录或重新建立访客会话。
 
@@ -375,7 +378,7 @@ Authorization: Bearer <token>
 | POST | `/api/admin/release-expired` | 立即执行一次过期预占释放；返回释放数量和金额 |
 
 - 决策编号形如 `ZT-YYYYMMDD-XXXXXXXX`，响应/日志中都可用来检索。
-- 脱敏规则由服务端生成：用户 id 只以短哈希形式出现，访客会话以短会话哈希出现；不会把原始账号 id、用户名或 token 放进决策日志。
+- 脱敏规则由服务端生成：用户 id 只以短哈希形式出现，访客会话以短会话哈希出现；不会把原始账号 id、用户名、邮箱或 token 放进决策日志。
 - 列表的 `limit/offset` 只有管理员接口使用；广告主/站长无法访问。
 
 ## 9. 一个最小调用链
@@ -388,7 +391,7 @@ curl -s -X POST http://localhost:3000/api/auth/guest \
 # 2. 登录小林（内容站）
 curl -s -X POST http://localhost:3000/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"site":"zhoubao","username":"xiaolin","password":"demo123"}'
+  -d '{"site":"zhoubao","email":"xiaolin@zhitou.test","password":"demo123"}'
 
 # 3. 用返回的 token 请求广告
 curl -s -X POST http://localhost:3000/api/ads/decide \
@@ -405,7 +408,7 @@ curl -s -X POST http://localhost:3000/api/ads/impressions \
 # 5. 管理员登录并查看对账
 curl -s -X POST http://localhost:3000/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"context":"admin","username":"admin","password":"admin123"}'
+  -d '{"context":"admin","email":"admin@zhitou.test","password":"admin123"}'
 
 curl -s http://localhost:3000/api/admin/reconcile \
   -H 'Authorization: Bearer <ADMIN_TOKEN>'

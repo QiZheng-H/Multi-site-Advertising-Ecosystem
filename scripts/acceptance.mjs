@@ -91,9 +91,27 @@ sections.push(
 );
 
 sections.push(
-  section('2. 同页不同人、跨站行为生效、重复行为不叠加、关闭/清除个性化', async (env) => {
+  section('2. 统一邮箱身份、同页不同人、跨站行为生效、重复行为不叠加、关闭/清除个性化', async (env) => {
     const content = await env.contentList('zhoubao');
     const techArticle = content.find((item) => item.id === 'zhoubao-tech-1');
+
+    const identityLogins = await Promise.all(
+      ['shiyue', 'zhoubao', 'shengyu'].map(async (site) => ({
+        site,
+        response: await env.call('/api/auth/login', {
+          method: 'POST',
+          body: { site, email: 'XiaoLin@ZhiTou.Test', password: 'demo123' },
+        }),
+      })),
+    );
+    for (const { response } of identityLogins) assert.equal(response.status, 200, JSON.stringify(response.data));
+    const identityIds = new Set(identityLogins.map(({ response }) => response.data.session.user.id));
+    assert.equal(identityIds.size, 1);
+    assert.deepEqual(
+      identityLogins.map(({ response }) => response.data.session.context),
+      ['shiyue', 'zhoubao', 'shengyu'],
+    );
+    console.log('  同一邮箱 xiaolin@zhitou.test 在拾页、昼报、声屿登录：都指向服务端账号 #' + [...identityIds][0]);
 
     const lin = await env.login('zhoubao', 'xiaolin');
     const zhou = await env.login('zhoubao', 'xiaozhou');

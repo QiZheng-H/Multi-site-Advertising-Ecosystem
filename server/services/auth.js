@@ -1,5 +1,5 @@
 import { ApiError, badRequest, conflict, forbidden, notFound, unauthorized } from '../lib/errors.js';
-import { randomId, randomToken, sha256, verifyPassword } from '../lib/security.js';
+import { normalizeEmail, randomId, randomToken, sha256, verifyPassword } from '../lib/security.js';
 import {
   BACKOFFICE_CONTEXT,
   CONTENT_CONTEXTS,
@@ -16,8 +16,9 @@ function addMs(date, ms) {
 /**
  * Sessions are bearer tokens stored only as SHA-256 hashes. Each content site
  * has its own token context, while the management console uses context=admin.
- * All contexts share the same account row, so cross-site identity is linked by
- * the server after the user signs in separately on each site.
+ * All contexts share the same account row, keyed by the unique account email,
+ * so cross-site identity is linked by the server after the same email signs in
+ * separately on each site.
  */
 export function createAuthService({ db, config, now }) {
   function loadSessionByToken(token) {
@@ -26,7 +27,7 @@ export function createAuthService({ db, config, now }) {
     const row = db
       .prepare(
         `SELECT s.id, s.context, s.kind, s.user_id, s.expires_at,
-                u.username, u.display_name, u.role, u.organization_id, u.site_id,
+                u.username, u.email, u.display_name, u.role, u.organization_id, u.site_id,
                 u.personalization_enabled, u.consent_version, u.preferences_updated_at,
                 o.name AS organization_name, si.name AS site_name
          FROM sessions s
@@ -45,6 +46,7 @@ export function createAuthService({ db, config, now }) {
       ? serializeUser({
           id: row.user_id,
           username: row.username,
+          email: row.email,
           display_name: row.display_name,
           role: row.role,
           organization_id: row.organization_id,
@@ -121,10 +123,11 @@ export function createAuthService({ db, config, now }) {
     if (!isContentContext(context) && context !== BACKOFFICE_CONTEXT) {
       throw badRequest('INVALID_CONTEXT', '登录上下文无效');
     }
+    const email = normalizeEmail(input?.email);
     const username = typeof input?.username === 'string' ? input.username.trim() : '';
     const password = typeof input?.password === 'string' ? input.password : '';
-    if (!username || !password) {
-      throw badRequest('INVALID_INPUT', '请输入账号和密码');
+    if ((!email && !username) || !password) {
+      throw badRequest('INVALID_INPUT', '请输入邮箱和密码');
     }
     const userRow = db
       .prepare(
@@ -132,11 +135,11 @@ export function createAuthService({ db, config, now }) {
          FROM users u
          LEFT JOIN advertiser_orgs o ON o.id = u.organization_id
          LEFT JOIN sites si ON si.id = u.site_id
-         WHERE u.username = ?`,
+         WHERE ${email ? 'lower(u.email) = ?' : 'u.username = ?'}`,
       )
-      .get(username);
+      .get(email || username);
     if (!userRow || !verifyPassword(password, userRow.password_hash)) {
-      throw new ApiError(401, 'INVALID_CREDENTIALS', '账号或密码不正确');
+      throw new ApiError(401, 'INVALID_CREDENTIALS', email ? '邮箱或密码不正确' : '账号或密码不正确');
     }
     if (context === BACKOFFICE_CONTEXT && !['admin', 'advertiser', 'publisher'].includes(userRow.role)) {
       throw forbidden('读者账号请从内容站登录，管理后台仅面向广告主、站长与平台管理员');

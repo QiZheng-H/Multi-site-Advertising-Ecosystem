@@ -42,13 +42,14 @@ export function createAdminService({ db, config, now, campaigns, reports, intere
     requireAdmin(adminSession);
     const users = db
       .prepare(
-        `SELECT id, username, display_name, personalization_enabled, consent_version, preferences_updated_at
+        `SELECT id, username, email, display_name, personalization_enabled, consent_version, preferences_updated_at
          FROM users WHERE role = 'reader' ORDER BY id`,
       )
       .all()
       .map((row) => ({
         id: row.id,
         username: row.username,
+        email: row.email,
         displayName: row.display_name,
         personalizationEnabled: Boolean(row.personalization_enabled),
         consentVersion: row.consent_version,

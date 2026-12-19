@@ -5,6 +5,7 @@ export type Role = 'reader' | 'advertiser' | 'publisher' | 'admin';
 export interface User {
   id: number;
   username: string;
+  email: string;
   displayName: string;
   role: Role;
   roleLabel: string;
@@ -396,6 +397,7 @@ export interface DashboardResponse {
 export interface LabUserOption {
   id: number;
   username: string;
+  email: string;
   displayName: string;
   personalizationEnabled: boolean;
   consentVersion: number;
@@ -470,6 +472,7 @@ export interface LabPreviewResponse {
     id: number;
     displayName: string;
     username: string;
+    email: string;
     personalizationEnabled: boolean;
     consentVersion: number;
   };

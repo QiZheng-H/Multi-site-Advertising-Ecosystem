@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
             <span class="field-label">演示账号</span>
             <select v-model.number="selection.userId" class="select" @change="onUserChange">
               <option v-for="user in users" :key="user.id" :value="user.id">
-                {{ user.displayName }} · @{{ user.username }}{{ user.personalizationEnabled ? '' : '（未开启个性化）' }}
+                {{ user.displayName }} · {{ user.email }}{{ user.personalizationEnabled ? '' : '（未开启个性化）' }}
               </option>
             </select>
             <span class="field-hint">
@@ -620,7 +620,7 @@ onBeforeUnmount(() => {
               </div>
               <div>
                 <span>演示账号</span>
-                <strong>{{ preview.user.displayName }} · @{{ preview.user.username }}</strong>
+                <strong>{{ preview.user.displayName }} · {{ preview.user.email }}</strong>
               </div>
               <div>
                 <span>个性化状态</span>

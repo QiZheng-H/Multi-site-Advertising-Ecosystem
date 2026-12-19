@@ -90,12 +90,12 @@ function prepareFixtureDatabase(mode, dbPath) {
 
   const passwordHash = hashPassword('demo123');
   const insertUser = db.prepare(
-    `INSERT INTO users (username, password_hash, display_name, role, personalization_enabled, consent_version, created_at)
-     VALUES (?, ?, ?, 'reader', 1, 1, ?)`,
+    `INSERT INTO users (username, email, password_hash, display_name, role, personalization_enabled, consent_version, created_at)
+     VALUES (?, ?, ?, ?, 'reader', 1, 1, ?)`,
   );
   for (let i = 0; i < USER_COUNT; i += 1) {
     const name = `lt_${mode}_${String(i).padStart(3, '0')}`;
-    const result = insertUser.run(name, passwordHash, `压测用户${i}`, now.toISOString());
+    const result = insertUser.run(name, `${name}@loadtest.zhitou.test`, passwordHash, `压测用户${i}`, now.toISOString());
     fixture.users.push(Number(result.lastInsertRowid));
   }
 

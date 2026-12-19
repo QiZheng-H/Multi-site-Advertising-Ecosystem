@@ -131,18 +131,18 @@ export function siteTypeLabel(siteId: string): string {
 
 /** Reader accounts shown in the content-site login hint panel. */
 export const DEMO_READERS = [
-  { username: 'xiaolin', displayName: '小林', description: '读过两本财经书并收藏一本' },
-  { username: 'xiaozhou', displayName: '小周', description: '听完了一期科技播客' },
-  { username: 'xiaobai', displayName: '空白账号', description: '已授权，但还没有行为' },
+  { username: 'xiaolin', email: 'xiaolin@zhitou.test', displayName: '小林', description: '读过两本财经书并收藏一本' },
+  { username: 'xiaozhou', email: 'xiaozhou@zhitou.test', displayName: '小周', description: '听完了一期科技播客' },
+  { username: 'xiaobai', email: 'xiaobai@zhitou.test', displayName: '空白账号', description: '已授权，但还没有行为' },
 ];
 
 export const DEMO_BACKOFFICE = [
-  { username: 'admin', password: 'admin123', role: 'admin', label: '平台管理员', note: '审核、实验室、决策日志与全局报表' },
-  { username: 'advertiser_finance', password: 'demo123', role: 'advertiser', label: '广告主 · 财经周刊', note: '每天十分钟读懂财经' },
-  { username: 'advertiser_tech', password: 'demo123', role: 'advertiser', label: '广告主 · 码上学院', note: '零基础编程试听课' },
-  { username: 'publisher_shiyue', password: 'demo123', role: 'publisher', label: '站长 · 拾页', note: '本站广告位与报表' },
-  { username: 'publisher_zhoubao', password: 'demo123', role: 'publisher', label: '站长 · 昼报', note: '本站广告位与报表' },
-  { username: 'publisher_shengyu', password: 'demo123', role: 'publisher', label: '站长 · 声屿', note: '本站广告位与报表' },
+  { username: 'admin', email: 'admin@zhitou.test', password: 'admin123', role: 'admin', label: '平台管理员', note: '审核、实验室、决策日志与全局报表' },
+  { username: 'advertiser_finance', email: 'advertiser_finance@zhitou.test', password: 'demo123', role: 'advertiser', label: '广告主 · 财经周刊', note: '每天十分钟读懂财经' },
+  { username: 'advertiser_tech', email: 'advertiser_tech@zhitou.test', password: 'demo123', role: 'advertiser', label: '广告主 · 码上学院', note: '零基础编程试听课' },
+  { username: 'publisher_shiyue', email: 'publisher_shiyue@zhitou.test', password: 'demo123', role: 'publisher', label: '站长 · 拾页', note: '本站广告位与报表' },
+  { username: 'publisher_zhoubao', email: 'publisher_zhoubao@zhitou.test', password: 'demo123', role: 'publisher', label: '站长 · 昼报', note: '本站广告位与报表' },
+  { username: 'publisher_shengyu', email: 'publisher_shengyu@zhitou.test', password: 'demo123', role: 'publisher', label: '站长 · 声屿', note: '本站广告位与报表' },
 ];
 
 export function contentKindLabel(type: string): string {

@@ -13,7 +13,7 @@ import {
   USERS,
 } from './seed-data.js';
 import { openDatabase, transaction } from './db.js';
-import { hashPassword } from './lib/security.js';
+import { hashPassword, normalizeEmail } from './lib/security.js';
 import {
   addDaysToDate,
   businessDateOf,
@@ -149,9 +149,9 @@ export function seedDatabase(db, { now = new Date(), reset = false } = {}) {
     const passwordHashes = new Map();
     const userIds = {};
     const insertUser = db.prepare(
-      `INSERT INTO users (username, password_hash, display_name, role, organization_id, site_id,
+      `INSERT INTO users (username, email, password_hash, display_name, role, organization_id, site_id,
                           personalization_enabled, consent_version, preferences_updated_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
     );
     for (const user of USERS) {
       let passwordHash = passwordHashes.get(user.password);
@@ -161,6 +161,7 @@ export function seedDatabase(db, { now = new Date(), reset = false } = {}) {
       }
       const result = insertUser.run(
         user.username,
+        normalizeEmail(user.email),
         passwordHash,
         user.displayName,
         user.role,

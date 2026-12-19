@@ -89,7 +89,7 @@ watch(
         <div v-if="open" class="account-dropdown" role="menu">
           <div class="account-summary">
             <div class="summary-name">{{ user.displayName }}</div>
-            <div class="summary-meta">@{{ user.username }} · {{ user.roleLabel }}</div>
+            <div class="summary-meta">{{ user.email }} · {{ user.roleLabel }}</div>
             <div v-if="user.organizationName" class="summary-org">{{ user.organizationName }}</div>
             <div v-else-if="user.siteName" class="summary-org">{{ user.siteName }} 站长账号</div>
           </div>
@@ -199,6 +199,7 @@ watch(
   margin-top: 3px;
   color: var(--muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .summary-org {

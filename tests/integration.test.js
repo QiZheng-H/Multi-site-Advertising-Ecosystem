@@ -8,6 +8,67 @@ function rid(prefix = 'req') {
   return `${prefix}-${String(seq).padStart(6, '0')}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+test('统一邮箱登录：同一邮箱在三站登录返回同一个服务端账号，且不区分大小写', async () => {
+  const env = await createTestEnvironment();
+  try {
+    const logins = await Promise.all(
+      ['shiyue', 'zhoubao', 'shengyu'].map(async (site) => ({
+        site,
+        response: await env.call('/api/auth/login', {
+          method: 'POST',
+          body: { site, email: 'XiaoLin@ZhiTou.Test', password: 'demo123' },
+        }),
+      })),
+    );
+    for (const { site, response } of logins) {
+      assert.equal(response.status, 200, JSON.stringify(response.data));
+      assert.equal(response.data.session.context, site);
+      assert.equal(response.data.session.kind, 'user');
+      assert.equal(response.data.session.user.email, 'xiaolin@zhitou.test');
+      assert.equal(response.data.session.user.username, 'xiaolin');
+    }
+    const ids = new Set(logins.map(({ response }) => response.data.session.user.id));
+    assert.equal(ids.size, 1, '同一邮箱在三个站必须指向同一个账号编号');
+
+    const admin = await env.call('/api/auth/login', {
+      method: 'POST',
+      body: { site: 'admin', email: 'admin@zhitou.test', password: 'admin123' },
+    });
+    assert.equal(admin.status, 200);
+    assert.equal(admin.data.session.user.role, 'admin');
+
+    // Older API clients that still send username continue to resolve to the same account.
+    const legacy = await env.call('/api/auth/login', {
+      method: 'POST',
+      body: { site: 'zhoubao', username: 'xiaolin', password: 'demo123' },
+    });
+    assert.equal(legacy.status, 200);
+    assert.equal(legacy.data.session.user.id, [...ids][0]);
+
+    const wrongPassword = await env.call('/api/auth/login', {
+      method: 'POST',
+      body: { site: 'zhoubao', email: 'xiaolin@zhitou.test', password: 'not-the-password' },
+    });
+    assert.equal(wrongPassword.status, 401);
+    assert.equal(wrongPassword.data.error.code, 'INVALID_CREDENTIALS');
+
+    // Email is unique at the database level, independent of letter case.
+    const existing = env.db.prepare('SELECT password_hash FROM users WHERE username = ?').get('xiaolin');
+    assert.throws(
+      () =>
+        env.db
+          .prepare(
+            `INSERT INTO users (username, email, password_hash, display_name, role, created_at)
+             VALUES (?, ?, ?, ?, 'reader', ?)`,
+          )
+          .run('duplicate_email_test', 'XiaoLin@ZhiTou.Test', existing.password_hash, '重复邮箱', new Date().toISOString()),
+      /UNIQUE/,
+    );
+  } finally {
+    await env.close();
+  }
+});
+
 test('同一频道页：小林看到财经推广，小周看到科技推广；空白账号只按页面匹配', async () => {
   const env = await createTestEnvironment();
   try {
@@ -706,7 +767,7 @@ test('角色范围：广告主只看自己的报表，站长只看本站，读�
     const publisher = await env.login('admin', 'publisher_zhoubao');
     const readerLogin = await env.call('/api/auth/login', {
       method: 'POST',
-      body: { site: 'admin', username: 'xiaolin', password: 'demo123' },
+      body: { site: 'admin', email: 'xiaolin@zhitou.test', password: 'demo123' },
     });
     assert.equal(readerLogin.status, 403);
 

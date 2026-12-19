@@ -16,7 +16,7 @@ const session = computed(() => authStore.contexts[site.value].session);
 const user = computed(() => session.value?.user || null);
 const themeClass = computed(() => config.value.themeClass);
 
-const username = ref('');
+const email = ref('');
 const password = ref('');
 const loading = ref(false);
 const switching = ref(false);
@@ -26,14 +26,14 @@ const COPY: Record<ContentSite, { eyebrow: string; titleHtml: string; lead: stri
   shiyue: {
     eyebrow: '拾页 · BOOKS & IDEAS',
     titleHtml: '把一本书翻到最后，<br />也让下一站的推荐<br /><em>更懂你。</em>',
-    lead: '登录同一个联盟账号，你在拾页的试读与收藏，会成为昼报、声屿理解你的线索。各站保留独立会话，你可以随时在偏好设置中关闭或清除。',
+    lead: '用同一个联盟邮箱登录，你在拾页的试读与收藏，会成为昼报、声屿理解你的线索。各站保留独立会话，你可以随时在偏好设置中关闭或清除。',
     points: ['有效试读 20 秒 +1 · 收藏 +4', '行为按 7 天半衰期衰减，只取近 30 天', '广告曝光与点击不写入兴趣画像'],
   },
   zhoubao: {
     eyebrow: '昼报 · ZHOUBAO DAILY',
     titleHtml: '一个账号，读完一天，<br />也<em>读懂自己。</em>',
     lead: '在昼报读完的每一篇文章、收藏的每一个故事，都会与拾页、声屿共享同一位用户画像。跨站个性化由你决定开启；关闭后，广告立即只按当前页面主题匹配。',
-    points: ['读完新闻额外 +2', '每篇新闻每天只计入一次', '同一账号，三站登录会话相互独立'],
+    points: ['读完新闻额外 +2', '每篇新闻每天只计入一次', '同一邮箱，三站登录会话相互独立'],
   },
   shengyu: {
     eyebrow: '声屿 · SHENGYU PODCAST',
@@ -47,7 +47,7 @@ const contentSites: ContentSite[] = ['shiyue', 'zhoubao', 'shengyu'];
 const copy = computed(() => COPY[site.value]);
 
 function fillDemo(account: (typeof DEMO_READERS)[number]): void {
-  username.value = account.username;
+  email.value = account.email;
   password.value = 'demo123';
   error.value = '';
 }
@@ -55,14 +55,14 @@ function fillDemo(account: (typeof DEMO_READERS)[number]): void {
 async function submit(): Promise<void> {
   if (loading.value) return;
   error.value = '';
-  if (!username.value.trim() || !password.value) {
-    error.value = '请输入账号和密码';
+  if (!email.value.trim() || !password.value) {
+    error.value = '请输入邮箱和密码';
     return;
   }
   loading.value = true;
   try {
-    await login(site.value, username.value.trim(), password.value);
-    toast(`欢迎回来，${user.value?.displayName || username.value}`, 'success');
+    await login(site.value, email.value.trim(), password.value);
+    toast(`欢迎回来，${user.value?.displayName || email.value.trim()}`, 'success');
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '';
     const safe = redirect.startsWith(`/${site.value}`) && !redirect.startsWith('//') ? redirect : config.value.homePath;
     await router.replace(safe);
@@ -78,7 +78,7 @@ async function switchAccount(): Promise<void> {
   switching.value = true;
   try {
     await logout(site.value);
-    username.value = '';
+    email.value = '';
     password.value = '';
     error.value = '';
     toast('已退出，继续以访客身份浏览', 'info');
@@ -119,7 +119,7 @@ function continueAsGuest(): void {
         <div class="hero-orbit hero-orbit-b" />
       </div>
       <div class="hero-foot">
-        <span>同一联盟账号</span>
+        <span>同一联盟邮箱</span>
         <span>各站独立会话</span>
         <span>身份由服务端确认</span>
       </div>
@@ -131,7 +131,7 @@ function continueAsGuest(): void {
           <div class="logged-eyebrow">已登录</div>
           <h2>欢迎，{{ user.displayName }}</h2>
           <p class="login-desc">
-            {{ user.organizationName || user.siteName || '联盟读者' }} · @{{ user.username }}
+            {{ user.email }}
           </p>
           <div class="logged-status">
             <span class="status-dot" :class="{ on: user.personalizationEnabled }" />
@@ -144,26 +144,26 @@ function continueAsGuest(): void {
             </button>
           </div>
           <p class="login-hint">
-            其他站点仍保持各自的登录状态。要在三站使用同一账号，请分别登录并确认是否开启跨站个性化。
+            其他站点仍保持各自的登录状态。要在三站使用同一邮箱账号，请分别登录并确认是否开启跨站个性化。
           </p>
         </template>
 
         <template v-else>
           <div class="login-eyebrow">ACCOUNT LOGIN</div>
           <h2>登录{{ config.fullName }}</h2>
-          <p class="login-desc">同一个联盟账号可以登录三个站点。每个站点的登录会话独立保存。</p>
+          <p class="login-desc">同一邮箱对应唯一联盟账号，可以登录三个站点。每个站点的登录会话独立保存。</p>
 
           <div v-if="error" class="inline-error login-error">{{ error }}</div>
 
           <form class="login-form" @submit.prevent="submit">
             <label class="field">
-              <span class="field-label">账号</span>
+              <span class="field-label">邮箱</span>
               <input
-                v-model="username"
+                v-model="email"
                 class="input"
-                type="text"
-                autocomplete="username"
-                placeholder="例如 xiaolin"
+                type="email"
+                autocomplete="email"
+                placeholder="例如 xiaolin@zhitou.test"
                 :disabled="loading"
               />
             </label>
@@ -192,7 +192,7 @@ function continueAsGuest(): void {
             <div class="demo-accounts">
               <button
                 v-for="account in DEMO_READERS"
-                :key="account.username"
+                :key="account.email"
                 type="button"
                 class="demo-account"
                 @click="fillDemo(account)"
@@ -200,11 +200,12 @@ function continueAsGuest(): void {
                 <span class="demo-avatar">{{ account.displayName.slice(0, 1) }}</span>
                 <span class="demo-copy">
                   <strong>{{ account.displayName }}</strong>
+                  <small class="demo-email">{{ account.email }}</small>
                   <small>{{ account.description }}</small>
                 </span>
               </button>
             </div>
-            <p class="demo-tip">点击账号即可带入登录表单。演示数据已为小林、小周预置了不同的有效行为。</p>
+            <p class="demo-tip">点击账号即可带入同一联盟邮箱，三个站点使用同一个邮箱登录。演示数据已为小林、小周预置了不同的有效行为。</p>
           </div>
 
           <button type="button" class="guest-link" @click="continueAsGuest">
@@ -550,6 +551,12 @@ function continueAsGuest(): void {
   color: var(--muted);
   font-size: 11px;
   line-height: 1.45;
+}
+
+.demo-copy .demo-email {
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
 }
 
 .demo-tip {

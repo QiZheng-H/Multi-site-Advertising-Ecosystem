@@ -19,6 +19,7 @@ export function serializeUser(row) {
   return {
     id: row.id,
     username: row.username,
+    email: row.email || null,
     displayName: row.display_name,
     role: row.role,
     roleLabel: ROLE_LABELS[row.role] || row.role,
