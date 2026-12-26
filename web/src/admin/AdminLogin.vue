@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { DEMO_BACKOFFICE, ROLE_LABELS } from '../lib/siteConfig';
+import { DEMO_BACKOFFICE, ROLE_LABELS, SITE_ORIGINS } from '../lib/siteConfig';
 import { authStore, login, logout } from '../lib/auth';
 import { errorMessage } from '../lib/api';
 import { toast } from '../lib/toast';
@@ -66,18 +66,18 @@ async function switchAccount(): Promise<void> {
       <div class="visual-grid" aria-hidden="true" />
       <div class="visual-orb orb-a" aria-hidden="true" />
       <div class="visual-orb orb-b" aria-hidden="true" />
-      <RouterLink to="/shiyue" class="visual-brand">
+      <a :href="`${SITE_ORIGINS.taobaobao}/`" class="visual-brand">
         <span class="brand-mark">知</span>
         <span>
           <strong>知投</strong>
-          <small>三站广告联盟 · 控制台</small>
+          <small>四站广告生态 · 控制台</small>
         </span>
-      </RouterLink>
+      </a>
 
       <div class="visual-copy">
         <div class="visual-eyebrow">ZHITOU ALLIANCE CONSOLE</div>
         <h1>把每一次曝光，<br />放回正确的<span>上下文</span>。</h1>
-        <p>审核计划、查看账本、演练推荐逻辑。内容站负责内容与行为，联盟服务负责真正决定“为什么是这条广告”。</p>
+        <p>审核计划、查看账本、演练推荐逻辑。会员站负责本地账号、内容与商品；知投广告平台负责商品兴趣、广告决策与计费账本。</p>
       </div>
 
       <div class="visual-panels">
@@ -94,12 +94,12 @@ async function switchAccount(): Promise<void> {
         <div class="visual-panel">
           <span class="panel-index">03</span>
           <strong>按角色授权</strong>
-          <small>广告主只看自己的计划，站长只看本站汇总，管理员回看脱敏决策。</small>
+          <small>广告投放商只看淘宝宝会员的计划，广告位提供者只看自己媒体站的汇总，管理员查看全局。</small>
         </div>
       </div>
 
       <div class="visual-footer">
-        <span><i /> 课程版 · 固定 CPM 模拟账本</span>
+        <span><i /> 课程版 · 曝光 + 首次点击双计费模拟账本</span>
         <span><i /> 数据全部本地运行</span>
       </div>
     </section>
@@ -121,13 +121,13 @@ async function switchAccount(): Promise<void> {
               {{ switching ? '正在退出…' : '切换账号' }}
             </button>
           </div>
-          <p class="login-note">内容站的登录会话与管理后台彼此独立。退出管理后台不会影响你在三站的登录状态。</p>
+          <p class="login-note">会员站的本地会话与管理后台彼此独立。退出管理后台不会影响你在三个会员站的登录状态。</p>
         </template>
 
         <template v-else>
           <div class="login-eyebrow">ADMIN &amp; OPERATIONS</div>
           <h2>登录联盟控制台</h2>
-          <p class="login-lead">管理员、广告主与媒体站长用邮箱登录同一个后台入口，进入后会按账号角色展示不同的导航与数据范围。</p>
+          <p class="login-lead">系统管理员、广告投放商与广告位提供者用邮箱登录同一个后台入口，进入后会按账号角色展示不同的导航与数据范围。</p>
 
           <div v-if="error" class="inline-error login-error">{{ error }}</div>
 
@@ -179,13 +179,13 @@ async function switchAccount(): Promise<void> {
                 <span class="demo-username">{{ account.email }} · {{ account.password }}</span>
               </button>
             </div>
-            <p class="demo-tip">读者邮箱（xiaolin@zhitou.test 等）请从内容站登录；管理后台不接受读者角色。</p>
+            <p class="demo-tip">读者邮箱（xiaolin@zhitou.test 等）请从会员站登录；商家操作员请从淘宝宝商家后台登录。管理后台不接受读者或商家角色。</p>
           </div>
 
           <div class="login-links">
-            <RouterLink to="/shiyue">← 返回拾页</RouterLink>
-            <RouterLink to="/zhoubao">昼报</RouterLink>
-            <RouterLink to="/shengyu">声屿</RouterLink>
+            <a :href="`${SITE_ORIGINS.taobaobao}/`">← 返回淘宝宝</a>
+            <a :href="`${SITE_ORIGINS.weibobo}/`">微博博</a>
+            <a :href="`${SITE_ORIGINS.bilili}/`">bilili</a>
           </div>
         </template>
       </div>

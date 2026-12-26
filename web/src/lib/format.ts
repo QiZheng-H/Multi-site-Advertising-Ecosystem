@@ -1,5 +1,5 @@
-export type ContentType = 'book' | 'article' | 'podcast';
-export type ContentSite = 'shiyue' | 'zhoubao' | 'shengyu';
+export type ContentType = 'video' | 'post' | 'product';
+export type ContentSite = 'taobaobao' | 'bilili' | 'weibobo';
 export type Context = ContentSite | 'admin';
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;

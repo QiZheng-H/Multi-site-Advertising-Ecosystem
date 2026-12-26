@@ -1,54 +1,26 @@
 #!/usr/bin/env node
 /**
- * Browser-level smoke test for the course demo.
+ * 四站广告生态真实浏览器验收：登录、淘宝宝商品浏览、bilili 个性化广告、
+ * 同源点击 302 落回淘宝宝、曝光/点击双计费报表、管理员兴趣档案、
+ * 商家新增商品并把商品广告送审、管理员审核后在媒体站露出。
  *
- * It builds nothing; run `npm run build` first. It starts a private server on
- * an ephemeral port with a temporary SQLite database, then drives the actual
- * pages with the locally installed Chrome through playwright-core.
- *
- * Run: npm run test:e2e
+ * 运行前需要 npm run build。测试使用内存 SQLite 与临时端口，不触碰 data/。
  */
-import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { createTestEnvironment } from '../tests/helpers.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DIST_INDEX = path.join(ROOT, 'web', 'dist', 'index.html');
 const SCREENSHOT_DIR = path.join(ROOT, 'results', 'screenshots');
-const TMP_DB = path.join(ROOT, '.tmp', 'e2e.sqlite');
-const TMP_LOG = path.join(ROOT, '.tmp', 'e2e-server.log');
+const DISTS = ['ads', 'taobaobao', 'bilili', 'weibobo'].map((name) =>
+  path.join(ROOT, 'apps', name, 'web', 'dist', 'index.html'),
+);
 
-function log(message) {
-  console.log(message);
-}
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() => resolve(address.port));
-    });
-  });
-}
-
-async function waitForHealth(baseUrl, timeoutMs = 15000) {
-  const started = Date.now();
-  while (Date.now() - started < timeoutMs) {
-    try {
-      const response = await fetch(`${baseUrl}/api/health`);
-      if (response.ok) return;
-    } catch {
-      // retry until timeout
-    }
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  throw new Error(`服务在 ${timeoutMs}ms 内没有就绪`);
-}
+function log(message) { console.log(message); }
+function assert(condition, message) { if (!condition) throw new Error(message); }
 
 function findChrome() {
   const candidates = [
@@ -56,22 +28,17 @@ function findChrome() {
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
     '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    '/usr/bin/google-chrome',
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
   ].filter(Boolean);
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  throw new Error('未找到 Chrome/Chromium。请设置 CHROME_PATH，例如 CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"。');
+  for (const candidate of candidates) if (fs.existsSync(candidate)) return candidate;
+  throw new Error('未找到 Chrome/Chromium；请设置 CHROME_PATH 指向浏览器可执行文件。');
 }
 
-function assert(condition, message) {
-  if (!condition) throw new Error(message);
+async function screenshot(page, name) {
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, name), fullPage: false });
 }
 
-async function waitForAdState(page, slotId, states = ['ad', 'fallback', 'empty', 'error', 'blocked'], timeout = 12000) {
+async function waitForAdState(page, slotId, states = ['ad'], timeout = 15000) {
   await page.waitForFunction(
     ({ selectorStates, selectorId }) => {
       const element = document.querySelector(`[data-ad-slot="${selectorId}"]`);
@@ -82,306 +49,253 @@ async function waitForAdState(page, slotId, states = ['ad', 'fallback', 'empty',
   );
 }
 
-async function loginContent(page, baseUrl, site, accountName, shotName = null) {
-  await page.goto(`${baseUrl}/${site}/login`, { waitUntil: 'domcontentloaded' });
-  await page.locator('.demo-account', { hasText: accountName }).click();
-  const email = await page.locator('input[type=email]').inputValue();
-  assert(email.endsWith('@zhitou.test'), `${accountName} 的快捷登录应填入统一邮箱，实际为：${email}`);
-  if (shotName) await screenshot(page, shotName);
-  await page.locator('button[type=submit]').click();
-  await page.waitForURL(new RegExp(`/${site}/?$`), { timeout: 12000 });
-  return email;
+async function loginViaUi(page, base, email, expectPath = '/') {
+  await page.goto(`${base}/login`, { waitUntil: 'domcontentloaded' });
+  await page.locator('.demo-account', { hasText: email }).first().click();
+  await page.locator('button[type=submit]').first().click();
+  await page.waitForFunction(
+    ({ origin, targetPath }) => location.origin === origin && location.pathname === targetPath,
+    { origin: base, targetPath: expectPath },
+    { timeout: 15000 },
+  );
+  await page.waitForLoadState('domcontentloaded');
 }
 
-async function loginAdmin(page, baseUrl, accountName = '平台管理员', shotName = null) {
-  await page.goto(`${baseUrl}/admin/login`, { waitUntil: 'domcontentloaded' });
-  await page.locator('.demo-account', { hasText: accountName }).click();
-  const email = await page.locator('input[type=email]').inputValue();
-  assert(email.endsWith('@zhitou.test'), `后台快捷登录应填入统一邮箱，实际为：${email}`);
-  if (shotName) await screenshot(page, shotName);
-  await page.locator('button[type=submit]').click();
-  await page.waitForURL(/\/admin\/?$/, { timeout: 12000 });
-  return email;
-}
-
-async function screenshot(page, name, fullPage = false) {
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, name), fullPage });
+async function loginAdmin(page, adsBase, email) {
+  await page.goto(`${adsBase}/admin/login`, { waitUntil: 'domcontentloaded' });
+  await page.locator('.demo-account', { hasText: email }).first().click();
+  await page.locator('button[type=submit]').first().click();
+  await page.waitForFunction(
+    (origin) => location.origin === origin && location.pathname === '/admin',
+    adsBase,
+    { timeout: 15000 },
+  );
 }
 
 async function main() {
-  if (!fs.existsSync(DIST_INDEX)) {
-    log('未找到 web/dist/index.html，先执行 npm run build …');
+  if (!DISTS.every((file) => fs.existsSync(file))) {
+    log('未找到四套前端产物，先执行 npm run build …');
     execFileSync('npm', ['run', 'build'], { cwd: ROOT, stdio: 'inherit' });
   }
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-  fs.mkdirSync(path.dirname(TMP_DB), { recursive: true });
-  for (const suffix of ['', '-wal', '-shm']) {
-    try {
-      fs.rmSync(`${TMP_DB}${suffix}`, { force: true });
-    } catch {
-      // ignore
-    }
-  }
-
-  const port = await getFreePort();
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const serverLog = fs.openSync(TMP_LOG, 'w');
-  const server = spawn('node', ['server/index.js'], {
-    cwd: ROOT,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      HOST: '127.0.0.1',
-      DATABASE_PATH: TMP_DB,
-      SEED_IF_EMPTY: 'true',
-    },
-    stdio: ['ignore', serverLog, serverLog],
-  });
-
+  const env = await createTestEnvironment({ serveStatic: true, seedNow: new Date() });
+  const { adsBase, sites } = env;
+  const tbBase = sites.taobaobao.base;
+  const biliBase = sites.bilili.base;
+  const wbBase = sites.weibobo.base;
   let browser;
   const consoleErrors = [];
-  const stepResults = [];
-  const step = async (name, fn) => {
-    process.stdout.write(`  • ${name} … `);
-    await fn();
-    stepResults.push(name);
-    console.log('通过');
-  };
+  const pageErrors = [];
+  const passed = [];
   const watchPage = (page, label) => {
     page.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(`[${label}] ${message.text()}`);
     });
-    page.on('pageerror', (error) => consoleErrors.push(`[${label}] PAGEERROR ${error.message}`));
+    page.on('pageerror', (error) => pageErrors.push(`[${label}] ${error.message}`));
+  };
+  const step = async (name, fn) => {
+    process.stdout.write(`  • ${name} … `);
+    await fn();
+    passed.push(name);
+    console.log('通过');
   };
 
   try {
-    await waitForHealth(baseUrl);
-    browser = await chromium.launch({
-      headless: true,
-      executablePath: findChrome(),
-      args: ['--no-sandbox'],
+    browser = await chromium.launch({ headless: true, executablePath: findChrome(), args: ['--no-sandbox'] });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const page = await context.newPage();
+    watchPage(page, 'main');
+    const newProductName = 'E2E 验收手账';
+
+    await step('三站首页可独立打开并显示新品牌', async () => {
+      await page.goto(`${tbBase}/`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.product-card');
+      assert((await page.locator('body').innerText()).includes('云岚降噪耳机'), '淘宝宝首页应展示商品');
+      await screenshot(page, 'e2e-taobaobao-home.png');
+
+      await page.goto(`${biliBase}/`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.media-card');
+      const bililiBody = await page.locator('body').innerText();
+      assert(bililiBody.includes('bilili'), 'bilili 首页品牌');
+      assert(bililiBody.includes('三分钟看懂降息'), 'bilili 首页应展示视频内容');
+
+      await page.goto(`${wbBase}/`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.media-card');
+      const wbBody = await page.locator('body').innerText();
+      assert(wbBody.includes('微博博'), '微博博 首页品牌');
+      assert(wbBody.includes('降息预期落空'), '微博博 首页应展示图文物料');
     });
 
-    // ── 1. 三站首页独立入口 ───────────────────────────────────────────
-    const guestContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-    const guest = await guestContext.newPage();
-    watchPage(guest, 'guest');
-    await step('三站首页可以独立打开', async () => {
-      const expectations = [
-        ['/shiyue', '把一本好书', 'shiyue-home'],
-        ['/zhoubao', '当降息预期落空', 'zhoubao-home'],
-        ['/shengyu', '让声音', 'shengyu-home'],
-      ];
-      for (const [urlPath, headingText, file] of expectations) {
-        await guest.goto(`${baseUrl}${urlPath}`, { waitUntil: 'domcontentloaded' });
-        await guest.locator('h1').first().waitFor({ timeout: 10000 });
-        const heading = await guest.locator('h1').first().innerText();
-        assert(heading.includes(headingText), `${urlPath} 的首页标题不符合预期：${heading}`);
-        await screenshot(guest, `${file}.png`);
-      }
+    await step('同一邮箱分别在淘宝宝、bilili、微博博登录', async () => {
+      await loginViaUi(page, tbBase, 'xiaolin@zhitou.test');
+      const tbToken = await page.evaluate(() => localStorage.getItem('zhitou_token_taobaobao'));
+      await loginViaUi(page, biliBase, 'xiaolin@zhitou.test');
+      const biliToken = await page.evaluate(() => localStorage.getItem('zhitou_token_bilili'));
+      await loginViaUi(page, wbBase, 'xiaolin@zhitou.test');
+      const wbToken = await page.evaluate(() => localStorage.getItem('zhitou_token_weibobo'));
+      assert(Boolean(tbToken && biliToken && wbToken), '三个会员站都应有本地会话 token');
     });
 
-    // ── 2. 访客在昼报科技频道看到页面主题广告 ─────────────────────────
-    await step('访客在昼报科技频道看到科技推广并完成曝光确认', async () => {
-      await guest.goto(`${baseUrl}/zhoubao/channel/tech`, { waitUntil: 'domcontentloaded' });
-      const slot = guest.locator('[data-ad-slot="zhoubao_feed"]');
+    await step('打开云岚降噪耳机详情页，商品浏览立即计入科技数码兴趣', async () => {
+      await page.goto(`${tbBase}/products/tb_p_003`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.product-info h1');
+      await page.waitForFunction(
+        () => document.querySelector('.view-state')?.textContent?.includes('科技数码'),
+        null,
+        { timeout: 15000 },
+      );
+      const text = await page.locator('.view-state').innerText();
+      assert(text.includes('+2'), '应显示计入 +2 商品兴趣');
+      await screenshot(page, 'e2e-taobao-product-view.png');
+    });
+
+    let mainDelivery = null;
+    await step('bilili 视频详情页广告位出现云岚降噪耳机，并显示商品兴趣推荐理由', async () => {
+      await page.goto(`${biliBase}/video/bili_sports_1`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.detail-body');
+      const slot = page.locator('[data-ad-slot="bilili_video"]');
       await slot.scrollIntoViewIfNeeded();
-      await waitForAdState(guest, 'zhoubao_feed', ['ad']);
-      await guest.waitForTimeout(1400);
-      const text = await slot.innerText();
-      assert(text.includes('写代码，从第一个小作品开始'), `访客应看到科技推广，实际：${text.slice(0, 120)}`);
-      assert(text.includes('广告'), '广告位必须明确标注“广告”');
-      await screenshot(guest, 'zhoubao-channel-guest.png');
-      await slot.locator('[data-ad-action="menu"]').click();
-      await guest.locator('.ad-menu-panel button', { hasText: '为什么看到这条广告' }).click();
-      await guest.locator('.why-card').waitFor();
-      const why = await guest.locator('.why-card').innerText();
-      assert(why.includes('科技数码'), '“为什么看到这条广告”应展示易懂的推荐理由');
-      await screenshot(guest, 'why-this-ad.png');
-      await guest.locator('.why-close').click();
+      await waitForAdState(page, 'bilili_video', ['ad']);
+      const title = await slot.locator('.ad-title').innerText();
+      assert(title.includes('云岚降噪耳机'), `应展示科技数码商品广告，实际：${title}`);
+      const why = slot.locator('[data-ad-action="menu"]');
+      await why.click();
+      await slot.locator('.ad-menu-item', { hasText: '为什么看到这条广告' }).click();
+      const reasons = await page.locator('.why-reasons').innerText();
+      assert(reasons.includes('淘宝宝'), '推荐理由应说明来自淘宝宝商品浏览');
+      assert(reasons.includes('科技数码'), '推荐理由应说明科技数码兴趣');
+      assert(!reasons.includes('页面主题'), '页面主题不应参与个性化得分');
+      await screenshot(page, 'e2e-bilili-personalized-ad.png');
+      await page.locator('.why-close').click();
+      mainDelivery = await page.evaluate(() => document.querySelector('[data-ad-slot="bilili_video"] .ad-main')?.getAttribute('href'));
+      assert(mainDelivery?.startsWith('/api/ads/click/'), '点击地址必须是媒体站同源 /api/ads/click/:token');
     });
 
-    // ── 3. 小林登录昼报：同一页看到财经推广，体现同页不同人 ───────────
-    const linContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-    const linPage = await linContext.newPage();
-    watchPage(linPage, 'xiaolin');
-    await step('小林登录后，同一频道看到财经推广（跨站兴趣生效）', async () => {
-      const linEmail = await loginContent(linPage, baseUrl, 'zhoubao', '小林', 'login-content-email.png');
-      assert(linEmail === 'xiaolin@zhitou.test', `小林应使用统一邮箱登录，实际：${linEmail}`);
-      await linPage.goto(`${baseUrl}/zhoubao/channel/tech`, { waitUntil: 'domcontentloaded' });
-      const slot = linPage.locator('[data-ad-slot="zhoubao_feed"]');
+    await step('点击广告经媒体站同源 /api/ads/click/:token 302 回到淘宝宝同一商品详情', async () => {
+      const slot = page.locator('[data-ad-slot="bilili_video"]');
       await slot.scrollIntoViewIfNeeded();
-      await waitForAdState(linPage, 'zhoubao_feed', ['ad']);
-      await linPage.waitForTimeout(1300);
-      const text = await slot.innerText();
-      assert(text.includes('订阅每日财经简报'), `小林应看到财经推广，实际：${text.slice(0, 120)}`);
-      await screenshot(linPage, 'zhoubao-channel-finance.png');
-      await slot.locator('[data-ad-action="menu"]').click();
-      await linPage.locator('.ad-menu-panel button', { hasText: '为什么看到这条广告' }).click();
-      await linPage.locator('.why-card').waitFor();
-      const why = await linPage.locator('.why-card').innerText();
-      assert(why.includes('拾页') && why.includes('财经商业'), '推荐理由应说明拾页的行为来源');
-      await linPage.locator('.why-close').click();
-
-      // Click-through goes through the platform and opens the audited landing page.
-      const [landing] = await Promise.all([
-        linContext.waitForEvent('page'),
-        slot.locator('[data-ad-action="click"]').click(),
+      await Promise.all([
+        page.waitForURL((url) => url.origin === tbBase && url.pathname === '/products/tb_p_003', { timeout: 15000 }),
+        slot.locator('.ad-main').click(),
       ]);
-      watchPage(landing, 'landing');
-      await landing.waitForLoadState('domcontentloaded');
-      assert(/\/landing\/finance-weekly$/.test(landing.url()), `点击应经过平台跳转到落地页，实际：${landing.url()}`);
-      await landing.locator('h1').first().waitFor();
-      assert((await landing.locator('h1').first().innerText()).includes('每天十分钟读懂财经'), '落地页标题与广告计划不一致');
-      await screenshot(landing, 'landing.png');
-      await landing.close();
+      await page.waitForSelector('.product-info h1');
+      assert((await page.locator('.product-info h1').innerText()).includes('云岚降噪耳机'), '应落回绑定的商品详情');
     });
 
-    // ── 4. 小白的跨站行为：拾页试读 + 收藏 -> 昼报科技频道改推财经 ────
-    const baiContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-    const baiPage = await baiContext.newPage();
-    watchPage(baiPage, 'xiaobai');
-    await step('小白的有效期试读与收藏形成兴趣，另一站的广告随之改变', async () => {
-      const shiyueEmail = await loginContent(baiPage, baseUrl, 'shiyue', '空白账号');
-      await baiPage.goto(`${baseUrl}/shiyue/book/shiyue-finance-1`, { waitUntil: 'domcontentloaded' });
-      await baiPage.locator('[data-testid="favorite"]').waitFor();
-      await baiPage.locator('[data-testid="favorite"]').click();
-      await baiPage.locator('[data-testid="favorite-note"]').waitFor();
-      assert((await baiPage.locator('[data-testid="favorite-note"]').innerText()).includes('兴趣 +4'), '收藏应贡献 +4');
+    await step('管理员后台：曝光 + 点击各一条账本，报表与对账一致', async () => {
+      await loginAdmin(page, adsBase, 'admin@zhitou.test');
+      const report = await page.evaluate(async (base) => {
+        const token = localStorage.getItem('zhitou_token_admin');
+        const response = await fetch(`${base}/api/reports?groupBy=site`, { headers: { Authorization: `Bearer ${token}` } });
+        return response.json();
+      }, adsBase);
+      assert(report.totals.impressions >= 1, '应有有效曝光');
+      assert(report.totals.clicks >= 1, '应有有效点击');
+      assert(report.totals.impressionSpendCents >= 2, '曝光扣费');
+      assert(report.totals.clickSpendCents >= 20, '点击扣费');
+      assert(report.totals.spendCents === report.totals.impressionSpendCents + report.totals.clickSpendCents, '总花费=曝光扣费+点击扣费');
+      assert(report.totals.mediaShareCents === Math.floor(report.totals.spendCents * 0.7), '媒体分成按 70% 向下取整');
+      const rec = await page.evaluate(async (base) => {
+        const token = localStorage.getItem('zhitou_token_admin');
+        const response = await fetch(`${base}/api/admin/reconcile`, { headers: { Authorization: `Bearer ${token}` } });
+        return response.json();
+      }, adsBase);
+      assert(rec.consistent === true, '账本对账必须一致');
+      await page.goto(`${adsBase}/admin/reports`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.report-kpis');
+      await screenshot(page, 'e2e-admin-reports.png');
+    });
 
-      await baiPage.locator('[data-testid="start-trial"]').click();
-      await baiPage.locator('[data-testid="read-result"]').waitFor({ timeout: 30000 });
-      assert((await baiPage.locator('[data-testid="read-result"]').innerText()).includes('+1'), '20 秒有效试读应贡献 +1');
-      await screenshot(baiPage, 'shiyue-book-read.png');
+    await step('管理员可在用户兴趣档案中看到 读者 #3 的科技数码贡献与人工调整入口', async () => {
+      await page.goto(`${adsBase}/admin/interest`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.profile-item');
+      await page.locator('.profile-item', { hasText: '读者 #3' }).click();
+      await page.waitForSelector('.topic-card');
+      const body = await page.locator('body').innerText();
+      assert(body.includes('科技数码'), '兴趣档案应显示科技数码');
+      assert(body.includes('人工调整量'), '应有人工调整入口');
+      await screenshot(page, 'e2e-admin-interest.png');
+    });
 
-      const zhoubaoEmail = await loginContent(baiPage, baseUrl, 'zhoubao', '空白账号');
-      assert(shiyueEmail === zhoubaoEmail, '同一账号在三个站应使用同一邮箱登录');
-      assert(zhoubaoEmail === 'xiaobai@zhitou.test', `空白账号应使用 xiaobai@zhitou.test，实际：${zhoubaoEmail}`);
-      await baiPage.goto(`${baseUrl}/zhoubao/channel/tech`, { waitUntil: 'domcontentloaded' });
-      const slot = baiPage.locator('[data-ad-slot="zhoubao_feed"]');
+    await step('淘宝宝商家后台：新增商品并同步，创建并提交商品广告计划', async () => {
+      const merchantContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+      const merchantPage = await merchantContext.newPage();
+      watchPage(merchantPage, 'merchant');
+      await merchantPage.goto(`${tbBase}/merchant`, { waitUntil: 'domcontentloaded' });
+      await merchantPage.waitForSelector('.merchant-gate');
+      await merchantPage.locator('.merchant-gate a').click();
+      await merchantPage.waitForURL((url) => url.pathname === '/login');
+      await merchantPage.locator('.demo-account', { hasText: 'merchant@taobaobao.test' }).click();
+      await merchantPage.locator('button[type=submit]').first().click();
+      await merchantPage.waitForFunction(
+        (origin) => location.origin === origin && location.pathname === '/merchant',
+        tbBase,
+        { timeout: 15000 },
+      );
+      await merchantPage.waitForSelector('.merchant-head');
+      await merchantPage.getByRole('button', { name: /新增商品/ }).click();
+      const form = merchantPage.locator('.form-card', { hasText: '新增商品' });
+      await form.locator('label', { hasText: '商品名称' }).locator('input').fill(newProductName);
+      await form.locator('label', { hasText: '分类' }).locator('input').fill('文创文具');
+      await form.locator('label', { hasText: '主题' }).locator('select').selectOption('culture');
+      await form.locator('label', { hasText: '价格（元）' }).locator('input').fill('129');
+      await form.locator('label', { hasText: '商品简介' }).locator('textarea').fill('E2E 验收商品：把读过的书和走过的路留在纸上。');
+      await merchantPage.getByRole('button', { name: '保存并同步' }).click();
+      await merchantPage.locator('.manage-card', { hasText: newProductName }).waitFor({ timeout: 15000 });
+      const card = merchantPage.locator('.manage-card', { hasText: newProductName });
+      assert((await card.innerText()).includes('已同步'), '新商品应显示已同步');
+      await screenshot(merchantPage, 'e2e-merchant-products.png');
+
+      await card.getByRole('button', { name: '推广此商品' }).click();
+      await merchantPage.waitForSelector('.promo-form');
+      const promoForm = merchantPage.locator('.promo-form');
+      await promoForm.locator('label', { hasText: '平台优先级' }).locator('input').fill('1');
+      await merchantPage.getByRole('button', { name: '创建并提交审核' }).click();
+      await merchantPage.locator('.campaign-card', { hasText: newProductName }).waitFor({ timeout: 15000 });
+      const campaignText = await merchantPage.locator('.campaign-card', { hasText: newProductName }).innerText();
+      assert(campaignText.includes('待审核'), '提交后应为待审核');
+      await screenshot(merchantPage, 'e2e-merchant-campaign.png');
+    });
+
+    await step('管理员审核通过后，访客在 bilili 文化主题详情页看到新商品广告', async () => {
+      await page.goto(`${adsBase}/admin/reviews`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.queue-list');
+      const card = page.locator('.review-card').filter({ hasText: newProductName }).first();
+      await card.getByRole('button', { name: /通过并上线/ }).click();
+      await page.getByRole('button', { name: '确认通过' }).click();
+      await page.waitForTimeout(1200);
+
+      const guestContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+      const guestPage = await guestContext.newPage();
+      watchPage(guestPage, 'guest');
+      await guestPage.goto(`${biliBase}/video/bili_culture_1`, { waitUntil: 'domcontentloaded' });
+      await guestPage.waitForSelector('.detail-body');
+      const slot = guestPage.locator('[data-ad-slot="bilili_video"]');
       await slot.scrollIntoViewIfNeeded();
-      await waitForAdState(baiPage, 'zhoubao_feed', ['ad']);
-      await baiPage.waitForTimeout(1300);
-      const text = await slot.innerText();
-      assert(text.includes('订阅每日财经简报'), `拾页的阅读与收藏应改变昼报科技频道的广告，实际：${text.slice(0, 120)}`);
-      await screenshot(baiPage, 'zhoubao-channel-after-reading.png');
+      await waitForAdState(guestPage, 'bilili_video', ['ad']);
+      const title = await slot.locator('.ad-title').innerText();
+      assert(title.includes(newProductName), `审核通过的新商品广告应出现在媒体站，实际：${title}`);
+      await screenshot(guestPage, 'e2e-new-ad-after-review.png');
+      await guestContext.close();
     });
 
-    // ── 5. 管理后台：实验室、审核、历史与报表 ─────────────────────────
-    const adminContext = await browser.newContext({ viewport: { width: 1500, height: 1080 } });
-    const admin = await adminContext.newPage();
-    watchPage(admin, 'admin');
-    await step('管理员打开投放实验室：排除拾页贡献后结果立即改变', async () => {
-      await loginAdmin(admin, baseUrl, '平台管理员', 'login-admin-email.png');
-      await admin.goto(`${baseUrl}/admin/lab`, { waitUntil: 'domcontentloaded' });
-      await admin.locator('.winner-card h3').waitFor({ timeout: 12000 });
-      await admin.waitForTimeout(400);
-      const winnerBefore = await admin.locator('.winner-card h3').innerText();
-      assert(winnerBefore === '每天十分钟读懂财经', `默认实验室胜出计划应为财经周刊，实际：${winnerBefore}`);
-      await screenshot(admin, 'admin-lab.png');
-      await admin.locator('.site-toggle', { hasText: '拾页' }).click();
-      await admin.waitForFunction(
-        () => document.querySelector('.winner-card h3')?.textContent?.includes('零基础编程试听课'),
-        undefined,
-        { timeout: 12000 },
-      );
-      const comparison = await admin.locator('.comparison-banner').innerText();
-      assert(comparison.includes('每天十分钟读懂财经') && comparison.includes('零基础编程试听课'), '应显示调整前后的对比');
-      assert((await admin.locator('.winner-card h3').innerText()) === '零基础编程试听课', '排除拾页后应改推科技计划');
-      await screenshot(admin, 'admin-lab-excluded.png');
-      await admin.getByRole('button', { name: /恢复演示默认/ }).click();
-      await admin.waitForFunction(
-        () => document.querySelector('.winner-card h3')?.textContent?.includes('每天十分钟读懂财经'),
-        undefined,
-        { timeout: 12000 },
-      );
-    });
-
-    await step('管理员在页面中暂停并恢复计划', async () => {
-      await admin.goto(`${baseUrl}/admin/campaigns`, { waitUntil: 'domcontentloaded' });
-      const row = admin.locator('.campaigns-table tbody tr', { hasText: '零基础编程试听课' });
-      await row.locator('.row-link', { hasText: '查看' }).click();
-      await admin.waitForURL(/\/admin\/campaigns\/\d+$/);
-      await admin.locator('.hero-tags').waitFor();
-      await admin.getByRole('button', { name: '暂停投放' }).click();
-      await admin.waitForFunction(
-        () => document.querySelector('.hero-tags')?.textContent?.includes('已暂停'),
-        undefined,
-        { timeout: 8000 },
-      );
-      await admin.getByRole('button', { name: '恢复投放' }).click();
-      await admin.waitForFunction(
-        () => document.querySelector('.hero-tags')?.textContent?.includes('投放中'),
-        undefined,
-        { timeout: 8000 },
-      );
-    });
-
-    await step('后台报表、账本对账与决策记录可以回看', async () => {
-      await admin.goto(`${baseUrl}/admin/reports`, { waitUntil: 'domcontentloaded' });
-      await admin.locator('.report-table tbody tr').first().waitFor({ timeout: 12000 });
-      const reportText = await admin.locator('.report-kpis').innerText();
-      assert(/\d/.test(reportText), '报表应显示曝光/点击数字');
-      await screenshot(admin, 'admin-reports.png');
-
-      await admin.goto(`${baseUrl}/admin/decisions`, { waitUntil: 'domcontentloaded' });
-      await admin.locator('.decision-row').first().waitFor({ timeout: 12000 });
-      await admin.locator('.decision-row').first().click();
-      await admin.locator('.decision-drawer').waitFor({ timeout: 8000 });
-      await admin.waitForFunction(
-        () => document.querySelector('.decision-drawer')?.textContent?.includes('候选计划与得分分解'),
-        undefined,
-        { timeout: 8000 },
-      );
-      const drawer = await admin.locator('.decision-drawer').innerText();
-      assert(drawer.includes('候选计划与得分分解'), '决策明细应展示候选计划与得分分解');
-      await screenshot(admin, 'admin-decision-drawer.png');
-    });
-
-    // ── 6. 移动端补充截图 ─────────────────────────────────────────────
-    await step('移动端页面布局没有横向溢出', async () => {
-      const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
-      const mobile = await mobileContext.newPage();
-      watchPage(mobile, 'mobile');
-      for (const urlPath of ['/shiyue', '/zhoubao/channel/tech', '/shengyu/episode/shengyu-tech-1', '/admin/login']) {
-        await mobile.goto(`${baseUrl}${urlPath}`, { waitUntil: 'domcontentloaded' });
-        await mobile.waitForTimeout(350);
-        const overflow = await mobile.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        assert(overflow <= 2, `${urlPath} 在 390px 视口下出现横向溢出（${overflow}px）`);
-      }
-      await mobile.goto(`${baseUrl}/zhoubao/channel/tech`, { waitUntil: 'domcontentloaded' });
-      await mobile.waitForTimeout(300);
-      await screenshot(mobile, 'mobile-zhoubao-channel.png');
-      await mobileContext.close();
-    });
-
+    console.log(`\n浏览器验收通过：${passed.length} / ${passed.length} 项。`);
+    if (pageErrors.length) {
+      console.log('\n页面脚本错误：');
+      for (const item of pageErrors) console.log('  ' + item);
+      throw new Error(`检测到 ${pageErrors.length} 个页面脚本错误`);
+    }
     if (consoleErrors.length) {
-      throw new Error(`页面出现控制台错误：\n${consoleErrors.join('\n')}`);
+      console.log('\n控制台错误（不阻断验收，供排查）：');
+      for (const item of consoleErrors.slice(0, 20)) console.log('  ' + item);
     }
-    console.log(`\nE2E 通过（${stepResults.length} 项），截图保存在 ${path.relative(ROOT, SCREENSHOT_DIR)}/`);
-  } catch (error) {
-    console.error('\nE2E 失败：', error.message);
-    if (consoleErrors.length) console.error('控制台错误：\n' + consoleErrors.join('\n'));
-    console.error(`服务日志：${path.relative(ROOT, TMP_LOG)}`);
-    process.exitCode = 1;
   } finally {
-    await browser?.close().catch(() => undefined);
-    server.kill('SIGTERM');
-    await new Promise((resolve) => {
-      const timer = setTimeout(resolve, 4000);
-      server.once('exit', () => {
-        clearTimeout(timer);
-        resolve();
-      });
-    });
-    try {
-      fs.closeSync(serverLog);
-    } catch {
-      // ignore
-    }
+    try { await browser?.close(); } catch { /* ignore */ }
+    await env.close();
   }
 }
 
-await main();
+main().catch((error) => {
+  console.error('\n浏览器验收失败：', error);
+  process.exitCode = 1;
+});

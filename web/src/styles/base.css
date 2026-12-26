@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────────
-   知投 · 三站广告联盟 — global design tokens & controls
+   知投 · 四站广告生态 — global design tokens & controls
    ───────────────────────────────────────────────────────────── */
 :root {
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
@@ -82,7 +82,7 @@ svg {
 }
 
 /* ── Themes ───────────────────────────────────────────────── */
-.theme-shiyue {
+.theme-taobaobao {
   --bg: #f3ede0;
   --bg-soft: #ece3d2;
   --surface: #fbf7ee;
@@ -106,7 +106,7 @@ svg {
   color: var(--ink);
 }
 
-.theme-zhoubao {
+.theme-weibobo {
   --bg: #f5f4ef;
   --bg-soft: #ecebe4;
   --surface: #ffffff;
@@ -130,7 +130,7 @@ svg {
   color: var(--ink);
 }
 
-.theme-shengyu {
+.theme-bilili {
   --bg: #0b1b1f;
   --bg-soft: #0f2529;
   --surface: #122c30;

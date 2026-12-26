@@ -31,10 +31,8 @@ const topicsWithData = computed(() => {
 const maxRaw = computed(() => Math.max(1, ...topicsWithData.value.map((topic) => topic.raw)));
 
 const behaviorRules = [
-  { label: '图书试读或新闻正文在前台有效阅读 20 秒', points: '+1', note: '同一内容每日一次' },
-  { label: '新闻正文读到 90% 且有效阅读满 20 秒', points: '+2', note: '在同一篇有效阅读基础上' },
-  { label: '播客实际播放达到单集时长的 50%', points: '+3', note: '拖动进度条不增加播放时长' },
-  { label: '收藏任意内容', points: '+4', note: '取消收藏时移除原贡献' },
+  { label: '在淘宝宝打开商品详情页', points: '+2', note: '同一用户、同一商品、同一业务日只计一次' },
+  { label: '关闭个性化期间浏览商品', points: '+0', note: '不计入商品兴趣；重新开启后只恢复此前保留的贡献' },
 ];
 
 async function loadProfile(): Promise<void> {
@@ -129,7 +127,7 @@ async function clearHistory(): Promise<void> {
     );
     updateUserForContext(props.site, result.user);
     confirmClear.value = false;
-    toast('历史偏好已清除：行为、兴趣贡献与收藏均已移除，旧事件失效', 'success');
+    toast('商品兴趣历史已清除：浏览事件与兴趣贡献已移除，旧 consentVersion 事件失效', 'success');
     await loadProfile();
     emit('updated');
   } catch (err) {
@@ -156,14 +154,14 @@ async function clearHistory(): Promise<void> {
 
           <div v-if="user" class="pref-scroll">
             <p class="pref-lead">
-              同一联盟账号下，拾页、昼报、声屿会把你的有效内容行为汇入统一兴趣画像，让另一个站点的广告更贴近你最近读到的内容。
+              同一联盟账号下，淘宝宝的商品浏览会汇入你的商品兴趣画像，让 bilili 与 微博博 的广告更贴近你最近浏览过的商品。
             </p>
 
             <section class="pref-card">
               <div class="pref-card-head">
                 <div>
                   <strong>跨站个性化</strong>
-                  <p>当前{{ user.personalizationEnabled ? '已开启' : '未开启' }} · 参与站点：拾页 · 昼报 · 声屿</p>
+                  <p>当前{{ user.personalizationEnabled ? '已开启' : '未开启' }} · 参与站点：淘宝宝 · bilili · 微博博</p>
                 </div>
                 <button
                   type="button"
@@ -198,7 +196,7 @@ async function clearHistory(): Promise<void> {
                 </li>
               </ul>
               <p class="pref-footnote">
-                行为贡献 = 行为分值 × 0.5<sup>距今天数 ÷ 7</sup>；主题兴趣 = 原始分 S ÷ (4 + 全部主题原始分)。广告曝光、点击与页面刷新不增加兴趣。
+                商品浏览贡献 = 2 × 0.5<sup>距今天数 ÷ 7</sup>；主题兴趣 = 原始分 S ÷ (4 + 全部主题原始分)。媒体阅读/播放、广告曝光与点击都不增加兴趣。
               </p>
             </section>
 
@@ -228,7 +226,7 @@ async function clearHistory(): Promise<void> {
                   </div>
                 </div>
                 <p v-else class="pref-empty">
-                  还没有有效行为。去试读一本书、读完一篇新闻，或听完半集播客吧。
+                  还没有商品兴趣。去淘宝宝打开一件商品详情页吧。
                 </p>
                 <div class="pref-domain">
                   <span class="pref-domain-title">服务端确认的身份</span>
@@ -245,7 +243,7 @@ async function clearHistory(): Promise<void> {
                 <span>清除历史偏好</span>
               </div>
               <p>
-                清除会删除三站的有效行为、兴趣贡献和收藏，并将授权版本 +1，使延迟到达的旧事件失效。广告曝光与扣费流水用于对账，不会被清除。
+                清除会删除该账号的商品浏览事件与兴趣贡献，并将授权版本 +1，使延迟到达的旧事件失效。广告曝光与扣费流水用于对账，不会被清除。
               </p>
               <template v-if="!confirmClear">
                 <button type="button" class="btn btn-sm clear-btn" :disabled="clearing || loading" @click="confirmClear = true">
@@ -256,7 +254,7 @@ async function clearHistory(): Promise<void> {
                 <strong>这一次清除不可恢复，确定继续？</strong>
                 <div class="clear-actions">
                   <button type="button" class="btn btn-sm btn-danger" :disabled="clearing" @click="clearHistory">
-                    {{ clearing ? '正在清除…' : '确认清除行为、兴趣与收藏' }}
+                    {{ clearing ? '正在清除…' : '确认清除商品兴趣历史' }}
                   </button>
                   <button type="button" class="btn btn-sm btn-ghost" :disabled="clearing" @click="confirmClear = false">
                     先不清除
@@ -272,7 +270,7 @@ async function clearHistory(): Promise<void> {
           </div>
 
           <footer class="pref-foot">
-            <span>知投 · 三站广告联盟</span>
+            <span>知投 · 四站广告生态</span>
             <button type="button" class="btn btn-sm btn-ghost" @click="close">完成</button>
           </footer>
         </aside>

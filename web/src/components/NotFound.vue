@@ -1,17 +1,18 @@
 <script setup lang="ts">
+import { SITE_ORIGINS } from '../lib/siteConfig';
 </script>
 
 <template>
-  <div class="theme-shiyue not-found">
+  <div class="theme-taobaobao not-found">
     <div class="not-found-card">
       <div class="not-found-code">404</div>
       <div class="not-found-kicker">LOST BETWEEN PAGES</div>
       <h1>这一页还没有被写下</h1>
       <p>你访问的地址不存在，或内容已经被移走。可以回到联盟的任意一个站点继续浏览。</p>
       <div class="not-found-links">
-        <RouterLink class="btn btn-primary" to="/shiyue">去拾页读书</RouterLink>
-        <RouterLink class="btn" to="/zhoubao">去昼报看新闻</RouterLink>
-        <RouterLink class="btn" to="/shengyu">去声屿听播客</RouterLink>
+        <a class="btn btn-primary" :href="`${SITE_ORIGINS.taobaobao}/`">去淘宝宝逛商品</a>
+        <a class="btn" :href="`${SITE_ORIGINS.weibobo}/`">去微博博读图文</a>
+        <a class="btn" :href="`${SITE_ORIGINS.bilili}/`">去bilili看视频</a>
       </div>
     </div>
   </div>

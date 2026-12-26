@@ -1,6 +1,7 @@
-export type Context = 'shiyue' | 'zhoubao' | 'shengyu' | 'admin';
-export type ContentSite = 'shiyue' | 'zhoubao' | 'shengyu';
-export type Role = 'reader' | 'advertiser' | 'publisher' | 'admin';
+export type Context = 'taobaobao' | 'bilili' | 'weibobo' | 'admin';
+export type ContentSite = 'taobaobao' | 'bilili' | 'weibobo';
+export type MediaSite = 'bilili' | 'weibobo';
+export type Role = 'reader' | 'merchant' | 'advertiser' | 'publisher' | 'admin';
 
 export interface User {
   id: number;
@@ -13,9 +14,14 @@ export interface User {
   organizationName?: string | null;
   siteId?: string | null;
   siteName?: string | null;
+  memberId?: string | null;
+  memberName?: string | null;
+  memberKind?: string | null;
+  memberStatus?: string | null;
   personalizationEnabled: boolean;
   consentVersion: number;
   preferencesUpdatedAt?: string | null;
+  globalUid?: number | null;
 }
 
 export interface SessionInfo {
@@ -42,6 +48,8 @@ export interface SiteInfo {
 export interface SlotInfo {
   id: string;
   siteId: ContentSite;
+  memberId?: string;
+  memberName?: string;
   name: string;
   pageType: string;
   placement: string;
@@ -49,6 +57,23 @@ export interface SlotInfo {
   width: number;
   height: number;
   enabled: boolean;
+}
+
+export interface ProductInfo {
+  productId: string;
+  memberId?: string;
+  name: string;
+  category: string;
+  topicId: string;
+  topicLabel?: string;
+  description: string;
+  priceCents: number;
+  imageUrl: string;
+  landingUrl?: string;
+  status: 'active' | 'inactive';
+  syncedAt?: string;
+  updatedAt?: string;
+  [key: string]: unknown;
 }
 
 export interface ContentMeta {
@@ -71,7 +96,7 @@ export interface ContentSummary {
   id: string;
   siteId: ContentSite;
   siteName?: string;
-  type: 'book' | 'article' | 'podcast';
+  type: 'video' | 'post';
   title: string;
   subtitle: string;
   category: string;
@@ -112,9 +137,10 @@ export interface MetaResponse {
   slots: SlotInfo[];
   topics: Topic[];
   pricing: {
-    cpmCents: number;
     impressionPriceCents: number;
+    clickPriceCents: number;
     reservationSeconds: number;
+    clickAttributionSeconds?: number;
     mediaSharePercent: number;
   };
   ruleVersion: string;
@@ -123,9 +149,13 @@ export interface MetaResponse {
     halfLifeDays: number;
     threshold: number;
     base: number;
+    recentHours?: number;
+    productViewWeight?: number;
   };
-  weights: { interest: number; pageMatch: number; priority: number };
+  weights: { interest: number; recent?: number; priority: number; sameProduct?: number };
   generatedAt: string;
+  products?: ProductInfo[];
+  categories?: string[];
 }
 
 export interface AdCreative {
@@ -161,9 +191,17 @@ export interface AdDecision {
   fallback: FallbackContent | null;
   noFill?: boolean;
   reasons?: string[];
+  decisionId?: string;
   decisionNo?: string;
+  deliveryToken?: string | null;
+  creative?: Record<string, any> | null;
+  clickPath?: string | null;
+  expiresAt?: string | null;
+  personalized?: boolean;
+  reason?: string;
   requestId?: string;
   fallbackKind?: string;
+  degraded?: boolean;
 }
 
 export interface InterestTopicView {
@@ -203,6 +241,7 @@ export interface BehaviorEventView {
 
 export interface InterestProfileResponse {
   enabled: boolean;
+  consentVersion?: number;
   todayDate: string;
   windowDays: number;
   windowStart: string;
@@ -247,6 +286,13 @@ export interface Campaign {
   name: string;
   advertiserOrgId: string;
   advertiserName: string;
+  memberId?: string;
+  productId?: string;
+  productName?: string;
+  productStatus?: string;
+  landingUrl?: string;
+  impressionReservedCents?: number;
+  clickReservedCents?: number;
   topicId: string;
   topicLabel: string;
   reviewStatus: 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
@@ -285,7 +331,7 @@ export interface CampaignReview {
 
 export interface CampaignInput {
   name: string;
-  topicId: string;
+  productId: string;
   startAt: string;
   endAt: string;
   totalBudgetCents: number;
@@ -296,7 +342,6 @@ export interface CampaignInput {
     title: string;
     body: string;
     ctaText: string;
-    landingUrl: string;
     imageUrl: string;
   }[];
 }
@@ -307,6 +352,8 @@ export interface ReportMetricRow {
   impressions: number;
   clicks: number;
   spendCents: number;
+  impressionSpendCents?: number;
+  clickSpendCents?: number;
   ctr: number | null;
   avgCpcCents: number | null;
   siteId?: string;
@@ -338,6 +385,8 @@ export interface ReportResponse {
     impressions: number;
     clicks: number;
     spendCents: number;
+    impressionSpendCents?: number;
+    clickSpendCents?: number;
     ctr: number | null;
     avgCpcCents: number | null;
     mediaSharePercent: number;
@@ -388,6 +437,9 @@ export interface DashboardResponse {
       ledgerCents: number;
       pendingDeliveries: number;
       ledgerEntries: number;
+      impressionReservedCents?: number;
+      clickReservedCents?: number;
+      clickPendingDeliveries?: number;
     };
   } | null;
   site: { id: string; name: string } | null;
@@ -434,6 +486,13 @@ export interface LabCandidate {
   campaignName: string;
   advertiserOrgId: string;
   advertiserName: string;
+  memberId?: string;
+  productId?: string;
+  productName?: string;
+  productStatus?: string;
+  landingUrl?: string;
+  impressionReservedCents?: number;
+  clickReservedCents?: number;
   topicId: string;
   topicLabel: string;
   priority: number;
@@ -567,19 +626,25 @@ export interface AdminSite {
   id: ContentSite;
   name: string;
   fullName: string;
+  kind?: 'ecommerce' | 'media';
+  status?: 'active' | 'disabled';
   tagline: string;
   description: string;
   accentColor: string;
+  baseUrl?: string;
   slots: SlotInfo[];
   mappings: {
     id: number;
     siteId: string;
+    memberId?: string;
     category: string;
     topicId: string;
     topicLabel: string;
     updatedAt: string;
   }[];
   contentCount: number;
+  adminUsers?: { id: number; username: string; displayName: string; role: string; roleLabel: string }[];
+  linkedAccountCount?: number;
 }
 
 export interface ApiErrorPayload {

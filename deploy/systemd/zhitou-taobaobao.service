@@ -1,0 +1,21 @@
+[Unit]
+Description=Zhitou taobaobao ecommerce site (products, merchant, product views)
+After=network.target
+
+[Service]
+Type=simple
+User=zhitou
+Group=zhitou
+WorkingDirectory=/opt/zhitou
+EnvironmentFile=/etc/zhitou/zhitou.env
+ExecStart=/usr/bin/node apps/taobaobao/server/index.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/zhitou
+
+[Install]
+WantedBy=multi-user.target

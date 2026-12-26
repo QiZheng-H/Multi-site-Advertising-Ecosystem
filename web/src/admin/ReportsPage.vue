@@ -214,7 +214,7 @@ onMounted(init);
         <div class="page-head-eyebrow">REPORTS · 结算数据</div>
         <h1>数据报表</h1>
         <p>
-          所有指标都由有效曝光对应的唯一扣款流水汇总，可按站点、广告位、计划、素材与日期下钻；金额统一以整数分记录。
+          所有指标都由有效曝光与首次有效点击两条扣款流水汇总（每条投放至多一条曝光账本、一条点击账本），可按站点、广告位、计划、素材与日期下钻；金额统一以整数分记录。
         </p>
       </div>
       <div class="page-head-actions reports-meta">
@@ -253,7 +253,7 @@ onMounted(init);
         <article class="kpi-card">
           <div class="kpi-top"><span class="kpi-label">花费</span><span class="kpi-icon icon-spend"><AdminIcon name="coins" :size="15" /></span></div>
           <div class="kpi-value">{{ formatCents(totals?.spendCents) }}</div>
-          <div class="kpi-sub">等于扣款流水合计 {{ formatCents(totals?.ledgerCents) }}</div>
+          <div class="kpi-sub">曝光 {{ formatCents(totals?.impressionSpendCents) }} + 点击 {{ formatCents(totals?.clickSpendCents) }} = {{ formatCents(totals?.ledgerCents) }}</div>
         </article>
         <article class="kpi-card">
           <div class="kpi-top"><span class="kpi-label">平均点击成本</span><span class="kpi-icon icon-cpc"><AdminIcon name="wallet" :size="15" /></span></div>
@@ -501,7 +501,7 @@ onMounted(init);
 
       <div class="report-footnote">
         <AdminIcon name="shield" :size="14" />
-        数据口径：报表只统计已确认的有效曝光；每个投放编号最多一笔扣款流水，点击不收费，且每次有效曝光最多归因一次点击。
+        数据口径：有效曝光与首次有效点击分别产生一笔账本；每个投放编号最多一条曝光账本和一条点击账本，且每次有效曝光最多归因一次点击。
       </div>
     </template>
   </div>

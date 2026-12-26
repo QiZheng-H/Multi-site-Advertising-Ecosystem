@@ -101,6 +101,10 @@ export function apiPut<T = any>(context: Context | null, path: string, body: unk
   return request<T>(path, { context, method: 'PUT', body });
 }
 
+export function apiPatch<T = any>(context: Context | null, path: string, body: unknown = {}): Promise<T> {
+  return request<T>(path, { context, method: 'PATCH', body });
+}
+
 export function queryString(params: Record<string, string | number | boolean | null | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {

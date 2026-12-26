@@ -1,196 +1,103 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aggregateInterest,
+  productInterestProfile,
   interestOf,
-  isThemeEligible,
+  hasPersonalizedCandidate,
+  scorePersonalized,
+  scoreFallback,
   rankCandidates,
-  scoreScenario,
-} from '../server/domain/recommendation.js';
+  profileWindowStart,
+} from '../packages/core/domain/recommendation.js';
+import { DAY_MS } from '../packages/core/time.js';
 
-const weights = { interest: 60, pageMatch: 30, priority: 10 };
+const NOW = Date.parse('2026-12-26T00:00:00.000Z');
 
-function financeContributions(amount) {
-  return [{ siteId: 'shiyue', topicId: 'finance', action: 'read', amount, businessDate: '2026-12-17' }];
-}
-
-function scenarioAt(rawFinance, rawTech) {
-  return scoreScenario({
-    campaigns: [
-      { topicId: 'finance', priority: 0.5, pageTopic: 'tech', campaignId: 1 },
-      { topicId: 'tech', priority: 0.5, pageTopic: 'tech', campaignId: 2 },
-    ],
-    rawScores: [
-      { topicId: 'finance', raw: rawFinance },
-      { topicId: 'tech', raw: rawTech },
-    ],
-    pageTopic: 'tech',
-    weights,
-  });
-}
-
-test('§5.4 row 1: 空白授权账号在昼报科技频道只按页面主题匹配', () => {
-  const scored = scenarioAt(0, 0);
-  const finance = scored.find((item) => item.topicId === 'finance');
-  const tech = scored.find((item) => item.topicId === 'tech');
-  assert.equal(finance.score.interest, 0);
-  assert.equal(finance.score.total, 5);
-  assert.equal(tech.score.total, 35);
-});
-
-test('§5.4 四行结果：1 分 -> 6 分 -> 科技 3 分', () => {
-  const row2 = scenarioAt(1, 0);
-  assert.equal(row2.find((item) => item.topicId === 'finance').score.interest, 0.2);
-  assert.equal(row2.find((item) => item.topicId === 'finance').score.total, 17);
-  assert.equal(row2.find((item) => item.topicId === 'tech').score.total, 35);
-  assert.ok(row2.find((item) => item.topicId === 'finance').score.total < 35);
-
-  const row3 = scenarioAt(6, 0);
-  assert.equal(row3.find((item) => item.topicId === 'finance').score.interest, 0.6);
-  assert.equal(row3.find((item) => item.topicId === 'finance').score.total, 41);
-  assert.equal(row3.find((item) => item.topicId === 'tech').score.total, 35);
-  assert.ok(row3.find((item) => item.topicId === 'finance').score.total > 35);
-
-  const row4 = scenarioAt(6, 3);
-  const finance = row4.find((item) => item.topicId === 'finance');
-  const tech = row4.find((item) => item.topicId === 'tech');
-  assert.ok(Math.abs(finance.score.total - (32.69230769230769)) < 1e-9);
-  assert.ok(Math.abs(tech.score.total - 48.84615384615385) < 1e-9);
-  assert.ok(tech.score.total > finance.score.total);
-});
-
-test('§5.4 反向验证：旅行 7 分让旅行推广高于当前人文页面计划', () => {
-  const scored = scoreScenario({
-    campaigns: [
-      { topicId: 'travel', priority: 0.5, pageTopic: 'culture' },
-      { topicId: 'culture', priority: 0.5, pageTopic: 'culture' },
-      { topicId: 'finance', priority: 0.5, pageTopic: 'culture' },
-    ],
-    rawScores: [{ topicId: 'travel', raw: 7 }],
-    pageTopic: 'culture',
-    weights,
-  });
-  const travel = scored.find((item) => item.topicId === 'travel');
-  const culture = scored.find((item) => item.topicId === 'culture');
-  const finance = scored.find((item) => item.topicId === 'finance');
-  assert.ok(Math.abs(travel.score.total - 43.18181818181818) < 1e-9);
-  assert.equal(culture.score.total, 35);
-  assert.equal(finance.score.total, 5);
-  assert.equal(finance.score.interest, 0);
-});
-
-test('主题门槛：非页面主题只有授权且兴趣 >= 0.15 才能入选', () => {
-  const profile = aggregateInterest(financeContributions(1), { todayDate: '2026-12-17' });
-  assert.equal(interestOf(profile, 'finance'), 0.2);
-  assert.equal(
-    isThemeEligible({
-      topicId: 'finance',
-      pageTopic: 'tech',
-      personalizationEnabled: true,
-      profile,
-      threshold: 0.15,
-    }),
-    true,
-  );
-  assert.equal(
-    isThemeEligible({
-      topicId: 'finance',
-      pageTopic: 'tech',
-      personalizationEnabled: false,
-      profile,
-      threshold: 0.15,
-    }),
-    false,
-  );
-  assert.equal(
-    isThemeEligible({
-      topicId: 'finance',
-      pageTopic: 'tech',
-      personalizationEnabled: true,
-      profile: aggregateInterest([], { todayDate: '2026-12-17' }),
-      threshold: 0.15,
-    }),
-    false,
-  );
-  // The page theme always qualifies, even with no personalization signal.
-  assert.equal(
-    isThemeEligible({
-      topicId: 'tech',
-      pageTopic: 'tech',
-      personalizationEnabled: false,
-      profile: aggregateInterest([], { todayDate: '2026-12-17' }),
-      threshold: 0.15,
-    }),
-    true,
-  );
-});
-
-test('衰减公式、30 天窗口和按站点排除', () => {
+test('商品浏览贡献按 7 天半衰期和 30 天窗口衰减', () => {
   const contributions = [
-    { siteId: 'shiyue', topicId: 'finance', action: 'read', amount: 1, businessDate: '2026-12-17' },
-    { siteId: 'shengyu', topicId: 'tech', action: 'listen', amount: 3, businessDate: '2026-12-10' },
-    { siteId: 'shiyue', topicId: 'travel', action: 'favorite', amount: 4, businessDate: '2026-11-17' },
-    { siteId: 'shiyue', topicId: 'travel', action: 'favorite', amount: 4, businessDate: '2026-11-01' },
+    { topicId: 'tech', amount: 2, occurredAt: new Date(NOW - 3 * DAY_MS).toISOString() },
+    { topicId: 'tech', amount: 2, occurredAt: new Date(NOW - 0.5 * DAY_MS).toISOString() },
+    { topicId: 'finance', amount: 2, occurredAt: new Date(NOW - 8 * DAY_MS).toISOString() },
+    { topicId: 'food', amount: 2, occurredAt: new Date(NOW - 31 * DAY_MS).toISOString() },
+    { topicId: 'travel', amount: 2, occurredAt: new Date(NOW + DAY_MS).toISOString() },
   ];
-  const profile = aggregateInterest(contributions, { todayDate: '2026-12-17' });
-  assert.equal(profile.topics.finance.raw, 1);
-  assert.ok(Math.abs(profile.topics.tech.raw - 1.5) < 1e-9); // 3 * 0.5^(7/7)
-  // Nov 17 is 30 days old -> outside "today plus previous 29 days"; Nov 1 also outside.
-  assert.equal(profile.topics.travel, undefined);
-  assert.equal(profile.totalRaw, 2.5);
-  assert.ok(Math.abs(profile.topics.finance.interest - 1 / 6.5) < 1e-9);
+  const profile = productInterestProfile({ contributions, nowMs: NOW, windowDays: 30, halfLifeDays: 7 });
+  const expectedTech = 2 * 0.5 ** (3 / 7) + 2 * 0.5 ** (0.5 / 7);
+  const expectedFinance = 2 * 0.5 ** (8 / 7);
+  assert.ok(Math.abs(profile.topics.tech.automaticRaw - expectedTech) < 1e-9);
+  assert.ok(Math.abs(profile.topics.finance.automaticRaw - expectedFinance) < 1e-9);
+  assert.equal(profile.topics.food, undefined, '31 天前的浏览不参与');
+  assert.equal(profile.topics.travel, undefined, '未来时间不参与');
+  const total = expectedTech + expectedFinance;
+  assert.ok(Math.abs(profile.totalRaw - total) < 1e-9);
+  assert.ok(Math.abs(profile.topics.tech.interest - expectedTech / (4 + total)) < 1e-9);
+  assert.ok(Math.abs(profile.denominator - (4 + total)) < 1e-9);
+});
 
-  const excluded = aggregateInterest(contributions, {
-    todayDate: '2026-12-17',
-    excludeSites: ['shengyu'],
+test('人工调整可为正负；S 下限为 0，主题兴趣由 S/(4+ΣS) 计算', () => {
+  const contributions = [
+    { topicId: 'tech', amount: 2, occurredAt: new Date(NOW - 0).toISOString() },
+    { topicId: 'finance', amount: 2, occurredAt: new Date(NOW - 0).toISOString() },
+  ];
+  const profile = productInterestProfile({
+    contributions,
+    manualWeights: { culture: 5, sports: -9 },
+    nowMs: NOW,
   });
-  assert.equal(excluded.topics.tech, undefined);
-  assert.equal(excluded.totalRaw, 1);
-  assert.ok(Math.abs(excluded.topics.finance.interest - 0.2) < 1e-9);
+  assert.equal(profile.topics.culture.raw, 5);
+  assert.ok(profile.topics.culture.interest > 0);
+  assert.equal(profile.topics.sports.raw, 0, '负人工权重不能把 S 变为负数');
+  assert.equal(profile.topics.sports.interest, 0);
+  const plain = productInterestProfile({ contributions, manualWeights: { tech: 3 }, nowMs: NOW });
+  assert.equal(plain.topics.tech.raw, 5);
+  assert.ok(Math.abs(plain.topics.tech.interest - 5 / (4 + 7)) < 1e-9);
+  assert.ok(Math.abs(plain.topics.finance.interest - 2 / (4 + 7)) < 1e-9);
 });
 
-test('多个站点对同一主题的贡献分别保留，便于解释', () => {
-  const profile = aggregateInterest(
-    [
-      { siteId: 'shiyue', topicId: 'finance', action: 'read', amount: 1, businessDate: '2026-12-17' },
-      { siteId: 'shiyue', topicId: 'finance', action: 'favorite', amount: 4, businessDate: '2026-12-17' },
-      { siteId: 'zhoubao', topicId: 'finance', action: 'finish', amount: 2, businessDate: '2026-12-16' },
-    ],
-    { todayDate: '2026-12-17' },
-  );
-  const finance = profile.topics.finance;
-  assert.equal(profile.totalRaw, 5 + 2 * 0.5 ** (1 / 7));
-  assert.equal(finance.bySite.shiyue.raw, 5);
-  assert.ok(finance.bySite.zhoubao.raw > 1.8 && finance.bySite.zhoubao.raw < 2);
-  assert.deepEqual(finance.sourceSites, ['shiyue', 'zhoubao']);
-});
-
-test('排序同分时优先今天看得更少，再按计划编号稳定排序', () => {
-  const ranked = rankCandidates([
-    { campaignId: 7, usageToday: 2, score: { total: 41 } },
-    { campaignId: 3, usageToday: 1, score: { total: 41 } },
-    { campaignId: 2, usageToday: 1, score: { total: 41 } },
-    { campaignId: 9, usageToday: 0, score: { total: 40 } },
-  ]);
-  assert.deepEqual(
-    ranked.map((item) => item.campaignId),
-    [2, 3, 7, 9],
-  );
-});
-
-test('分母 4 降低偶然行为影响，纯页面匹配固定为 35 分', () => {
-  const profile = aggregateInterest(
-    [
-      { siteId: 'shiyue', topicId: 'finance', action: 'read', amount: 1, businessDate: '2026-12-17' },
-    ],
-    { todayDate: '2026-12-17' },
-  );
-  assert.equal(profile.denominator, 5);
-  const scored = scoreScenario({
-    campaigns: [{ topicId: 'tech', priority: 0.5, pageTopic: 'tech' }],
-    rawScores: [{ topicId: 'finance', raw: 1 }],
-    pageTopic: 'tech',
-    weights,
+test('个性化门槛只看候选主题，0.10 达标才进入个性化候选', () => {
+  const contributions = [{ topicId: 'tech', amount: 2, occurredAt: new Date(NOW).toISOString() }];
+  const profile = productInterestProfile({ contributions, nowMs: NOW });
+  // I = 2 / 6 = 0.333 → 达标
+  assert.ok(interestOf(profile, 'tech') >= 0.1);
+  assert.equal(hasPersonalizedCandidate(profile, 0.1, ['tech', 'finance']), true);
+  assert.equal(hasPersonalizedCandidate(profile, 0.5, ['tech']), false);
+  // 很弱的贡献：I < 0.10
+  const weak = productInterestProfile({
+    contributions: [{ topicId: 'tech', amount: 0.2, occurredAt: new Date(NOW).toISOString() }],
+    nowMs: NOW,
   });
-  assert.equal(scored[0].score.total, 35);
+  assert.equal(hasPersonalizedCandidate(weak, 0.1, ['tech']), false);
+});
+
+test('个性化得分 = 70I + 15近期主题 + 10优先级 + 5同商品近期浏览', () => {
+  const score = scorePersonalized({
+    interest: 0.5,
+    recentTopic: true,
+    priority: 0.5,
+    sameProductViewed: true,
+  });
+  assert.equal(score.total, 70 * 0.5 + 15 + 10 * 0.5 + 5);
+  assert.equal(score.interestPoints, 35);
+  assert.equal(score.recentPoints, 15);
+  assert.equal(score.priorityPoints, 5);
+  assert.equal(score.sameProductPoints, 5);
+  const plain = scorePersonalized({ interest: 0.5, recentTopic: false, priority: 0.5, sameProductViewed: false });
+  assert.equal(plain.total, 35 + 5);
+});
+
+test('非个性化兜底只按优先级；页面主题不进入个性化得分', () => {
+  const fallback = scoreFallback({ priority: 0.6 });
+  assert.equal(fallback.total, 6);
+  assert.equal(fallback.interestPoints, 0);
+  assert.equal(fallback.pageMatchPoints, undefined, '新的分数结构不含 pageMatch 项');
+  const a = { campaignId: 2, score: { total: 10 }, impressionsToday: 1 };
+  const b = { campaignId: 1, score: { total: 10 }, impressionsToday: 2 };
+  const c = { campaignId: 3, score: { total: 10 }, impressionsToday: 1 };
+  assert.deepEqual(rankCandidates([a, b, c]).map((x) => x.campaignId), [2, 3, 1]);
+  const d = { campaignId: 4, score: { total: 11 }, impressionsToday: 9 };
+  assert.equal(rankCandidates([d, a])[0].campaignId, 4);
+});
+
+test('业务日窗口起点与 30 天窗口一致', () => {
+  assert.equal(profileWindowStart('2026-12-26', 30), '2026-11-27');
 });

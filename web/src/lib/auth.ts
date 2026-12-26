@@ -9,7 +9,7 @@ interface ContextAuthState {
   error: string | null;
 }
 
-const CONTEXTS: Context[] = ['shiyue', 'zhoubao', 'shengyu', 'admin'];
+const CONTEXTS: Context[] = ['taobaobao', 'bilili', 'weibobo', 'admin'];
 
 export const authStore = reactive({
   contexts: Object.fromEntries(

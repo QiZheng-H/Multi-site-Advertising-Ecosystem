@@ -200,7 +200,7 @@ onMounted(load);
                     v-for="group in siteSummaries(campaign)"
                     :key="group.siteId"
                     class="chip"
-                    :class="`chip-site-${group.siteId === 'shiyue' ? 'sh' : group.siteId === 'zhoubao' ? 'zb' : 'sg'}`"
+                    :class="`chip-site-${group.siteId === 'taobaobao' ? 'sh' : group.siteId === 'weibobo' ? 'zb' : 'sg'}`"
                   >
                     {{ group.siteName }} ×{{ group.count }}
                   </span>

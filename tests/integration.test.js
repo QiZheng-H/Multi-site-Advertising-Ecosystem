@@ -1,818 +1,761 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTestEnvironment, TEST_NOW } from './helpers.js';
+import { createTestEnvironment, TEST_PRODUCT_ID } from './helpers.js';
 
-let seq = 0;
-function rid(prefix = 'req') {
-  seq += 1;
-  return `${prefix}-${String(seq).padStart(6, '0')}-${Math.random().toString(36).slice(2, 8)}`;
+async function withEnv(fn, options) {
+  const env = await createTestEnvironment(options);
+  try {
+    return await fn(env);
+  } finally {
+    await env.close();
+  }
 }
 
-test('统一邮箱登录：同一邮箱在三站登录返回同一个服务端账号，且不区分大小写', async () => {
-  const env = await createTestEnvironment();
-  try {
-    const logins = await Promise.all(
-      ['shiyue', 'zhoubao', 'shengyu'].map(async (site) => ({
-        site,
-        response: await env.call('/api/auth/login', {
-          method: 'POST',
-          body: { site, email: 'XiaoLin@ZhiTou.Test', password: 'demo123' },
-        }),
-      })),
-    );
-    for (const { site, response } of logins) {
-      assert.equal(response.status, 200, JSON.stringify(response.data));
-      assert.equal(response.data.session.context, site);
-      assert.equal(response.data.session.kind, 'user');
-      assert.equal(response.data.session.user.email, 'xiaolin@zhitou.test');
-      assert.equal(response.data.session.user.username, 'xiaolin');
-    }
-    const ids = new Set(logins.map(({ response }) => response.data.session.user.id));
-    assert.equal(ids.size, 1, '同一邮箱在三个站必须指向同一个账号编号');
+async function decide(env, site, token, body) {
+  return env.call(site, '/api/ads/decide', {
+    method: 'POST',
+    token,
+    body: { requestId: `req-${Math.random().toString(16).slice(2)}`, ...body },
+  });
+}
 
-    const admin = await env.call('/api/auth/login', {
-      method: 'POST',
-      body: { site: 'admin', email: 'admin@zhitou.test', password: 'admin123' },
-    });
-    assert.equal(admin.status, 200);
-    assert.equal(admin.data.session.user.role, 'admin');
-
-    // Older API clients that still send username continue to resolve to the same account.
-    const legacy = await env.call('/api/auth/login', {
-      method: 'POST',
-      body: { site: 'zhoubao', username: 'xiaolin', password: 'demo123' },
-    });
-    assert.equal(legacy.status, 200);
-    assert.equal(legacy.data.session.user.id, [...ids][0]);
-
-    const wrongPassword = await env.call('/api/auth/login', {
-      method: 'POST',
-      body: { site: 'zhoubao', email: 'xiaolin@zhitou.test', password: 'not-the-password' },
-    });
-    assert.equal(wrongPassword.status, 401);
-    assert.equal(wrongPassword.data.error.code, 'INVALID_CREDENTIALS');
-
-    // Email is unique at the database level, independent of letter case.
-    const existing = env.db.prepare('SELECT password_hash FROM users WHERE username = ?').get('xiaolin');
-    assert.throws(
-      () =>
-        env.db
-          .prepare(
-            `INSERT INTO users (username, email, password_hash, display_name, role, created_at)
-             VALUES (?, ?, ?, ?, 'reader', ?)`,
-          )
-          .run('duplicate_email_test', 'XiaoLin@ZhiTou.Test', existing.password_hash, '重复邮箱', new Date().toISOString()),
-      /UNIQUE/,
-    );
-  } finally {
-    await env.close();
-  }
+test('会员与广告位元数据：只有三个会员，电商 1 个、媒体 2 个，四个广告位', async () => {
+  await withEnv(async (env) => {
+    const meta = await env.call('ads', '/api/meta');
+    assert.equal(meta.status, 200);
+    assert.deepEqual(meta.data.members.map((m) => m.id), ['taobaobao', 'bilili', 'weibobo']);
+    assert.deepEqual(meta.data.members.map((m) => m.kind), ['ecommerce', 'media', 'media']);
+    assert.deepEqual(meta.data.slots.map((s) => s.id).sort(), ['bilili_feed', 'bilili_video', 'weibobo_feed', 'weibobo_post']);
+    assert.ok(meta.data.products.length >= 12);
+    assert.equal(meta.data.pricing.impressionPriceCents, 2);
+    assert.equal(meta.data.pricing.clickPriceCents, 20);
+    assert.equal(meta.data.interest.threshold, 0.1);
+  });
 });
 
-test('同一频道页：小林看到财经推广，小周看到科技推广；空白账号只按页面匹配', async () => {
-  const env = await createTestEnvironment();
-  try {
-    const articles = await env.contentList('zhoubao');
-    const techArticle = articles.find((item) => item.topicId === 'tech');
-    const results = {};
-    for (const username of ['xiaolin', 'xiaozhou', 'xiaobai']) {
-      const token = await env.login('zhoubao', username);
-      const response = await env.call('/api/ads/decide', {
-        token,
-        method: 'POST',
-        body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid(username) },
-      });
-      assert.equal(response.status, 200, JSON.stringify(response.data));
-      assert.equal(response.data.filled, true);
-      results[username] = response.data.ad;
-    }
-    assert.equal(results.xiaolin.campaignName, '每天十分钟读懂财经');
-    assert.equal(results.xiaolin.title, '订阅每日财经简报');
-    assert.equal(results.xiaozhou.campaignName, '零基础编程试听课');
-    assert.equal(results.xiaobai.campaignName, '零基础编程试听课');
-    assert.ok(results.xiaolin.reasons.some((reason) => reason.includes('财经商业') && reason.includes('拾页')));
-    assert.ok(results.xiaobai.reasons.some((reason) => reason.includes('页面主题')));
-    assert.equal(results.xiaolin.label, '广告');
+test('管理员会员管理：查看类型与关联账号、编辑展示信息、启停会员', async () => {
+  await withEnv(async (env) => {
+    const token = await env.adminLogin('admin');
+    const list = await env.call('ads', '/api/admin/members', { token });
+    assert.equal(list.status, 200);
+    assert.equal(list.data.members.length, 3);
+    assert.equal(list.data.members.some((m) => m.id === 'ads'), false);
+    const taobao = list.data.members.find((m) => m.id === 'taobaobao');
+    assert.equal(taobao.kind, 'ecommerce');
+    assert.ok(taobao.adminUsers.some((u) => u.role === 'advertiser'));
+    assert.equal(taobao.adminUsers.some((u) => u.role === 'publisher'), false);
+    const bilili = list.data.members.find((m) => m.id === 'bilili');
+    assert.ok(bilili.adminUsers.some((u) => u.role === 'publisher'));
 
-    // All three reservations are real server-side decisions in the decision log.
-    const admin = await env.login('admin', 'admin');
-    const log = await env.call('/api/admin/decisions?limit=10', { token: admin });
-    assert.equal(log.status, 200);
-    assert.ok(log.data.items.some((item) => item.winner?.campaignName === '每天十分钟读懂财经'));
-    assert.equal(log.data.items.length, 3);
-    for (const item of log.data.items) {
-      assert.match(item.subject.ref, /^(U|G)-[0-9A-F]{6}$/);
-    }
-  } finally {
-    await env.close();
-  }
+    const patched = await env.call('ads', '/api/admin/members/bilili', {
+      token,
+      method: 'PATCH',
+      body: { tagline: '新的一句话介绍', status: 'disabled' },
+    });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.data.status, 'disabled');
+    assert.equal(patched.data.tagline, '新的一句话介绍');
+    const reenabled = await env.call('ads', '/api/admin/members/bilili', {
+      token, method: 'PATCH', body: { status: 'active' },
+    });
+    assert.equal(reenabled.data.status, 'active');
+  });
 });
 
-test('关闭个性化立即变为页面匹配；清除偏好递增版本并拒绝旧事件', async () => {
-  const env = await createTestEnvironment();
-  try {
-    const articles = await env.contentList('zhoubao');
-    const techArticle = articles.find((item) => item.topicId === 'tech');
-    const token = await env.login('zhoubao', 'xiaolin');
-
-    const personal = await env.call('/api/ads/decide', {
-      token,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('personal') },
+test('同一邮箱在三个会员站映射同一个全局 uid；身份绑定幂等且冲突返回 409', async () => {
+  await withEnv(async (env) => {
+    const tb = await env.call('taobaobao', '/api/auth/login', {
+      method: 'POST', body: { site: 'taobaobao', email: 'xiaolin@zhitou.test', password: 'demo123' },
     });
-    assert.equal(personal.data.ad.campaignName, '每天十分钟读懂财经');
-
-    const off = await env.call('/api/me/personalization', { token, method: 'PUT', body: { enabled: false } });
-    assert.equal(off.status, 200);
-    assert.equal(off.data.user.personalizationEnabled, false);
-    const oldVersion = off.data.consentVersion;
-
-    const noPersonal = await env.call('/api/ads/decide', {
-      token,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('off') },
+    const bili = await env.call('bilili', '/api/auth/login', {
+      method: 'POST', body: { site: 'bilili', email: 'xiaolin@zhitou.test', password: 'demo123' },
     });
-    assert.equal(noPersonal.data.ad.campaignName, '零基础编程试听课');
-    assert.equal(noPersonal.data.ad.topicId, 'tech');
-    const techCreative = noPersonal.data.ad.title;
-    assert.ok(techCreative.length > 0);
-
-    // A behavior event is rejected while personalization is off.
-    const blockedEvent = await env.call('/api/events', {
-      token,
-      method: 'POST',
-      body: {
-        eventId: rid('off-evt'),
-        action: 'read',
-        contentId: 'zhoubao-tech-1',
-        seconds: 25,
-        consentVersion: oldVersion,
-      },
+    const wb = await env.call('weibobo', '/api/auth/login', {
+      method: 'POST', body: { site: 'weibobo', email: 'xiaolin@zhitou.test', password: 'demo123' },
     });
-    assert.equal(blockedEvent.status, 409);
-    assert.equal(blockedEvent.data.error.code, 'PERSONALIZATION_OFF');
+    const uids = [tb, bili, wb].map((r) => r.data.session.user.globalUid);
+    assert.equal(uids[0], uids[1]);
+    assert.equal(uids[1], uids[2]);
+    assert.equal(uids[0], 1);
 
-    const clear = await env.call('/api/me/personalization', {
-      token,
-      method: 'PUT',
-      body: { enabled: true, clearHistory: true },
+    const idempotent = await env.siteApi('bilili', '/api/identity/link', {
+      method: 'POST', body: { localUserId: 1, email: 'xiaolin@zhitou.test' },
     });
-    assert.equal(clear.status, 200);
-    assert.equal(clear.data.cleared, true);
-    assert.equal(clear.data.consentVersion, oldVersion + 1);
+    assert.equal(idempotent.status, 200);
+    assert.equal(idempotent.data.uid, 1);
 
-    const stale = await env.call('/api/events', {
-      token,
-      method: 'POST',
-      body: {
-        eventId: rid('stale'),
-        action: 'read',
-        contentId: 'zhoubao-tech-1',
-        seconds: 25,
-        consentVersion: oldVersion,
-      },
+    const conflict = await env.siteApi('bilili', '/api/identity/link', {
+      method: 'POST', body: { localUserId: 1, email: 'someone-else@zhitou.test' },
     });
-    assert.equal(stale.status, 409);
-    assert.equal(stale.data.error.code, 'STALE_CONSENT_VERSION');
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.data.error.code, 'IDENTITY_CONFLICT');
 
-    const interest = await env.call('/api/me/interest', { token });
-    assert.equal(interest.data.enabled, true);
-    assert.equal(interest.data.totalRaw, 0);
-    const afterClear = await env.call('/api/ads/decide', {
-      token,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('fresh') },
-    });
-    assert.equal(afterClear.data.ad.campaignName, '零基础编程试听课');
-  } finally {
-    await env.close();
-  }
+    // 旧的阅读兴趣/收藏接口已彻底删除，不能作为隐藏旁路。
+    assert.equal((await env.call('bilili', '/api/events', { method: 'POST', body: {} })).status, 404);
+    assert.equal((await env.call('bilili', '/api/favorites/toggle', { method: 'POST', body: {} })).status, 404);
+  });
 });
 
-test('跨站行为形成兴趣：拾页试读收藏后，昼报科技频道改推财经；重复收藏不叠加', async () => {
-  const env = await createTestEnvironment();
-  try {
-    const userId = env.insertReader('cross_reader', { personalizationEnabled: true });
-    const shiyue = await env.sessionForUser(userId, 'shiyue');
-    const zhoubao = await env.sessionForUser(userId, 'zhoubao');
-    const articles = await env.contentList('zhoubao');
-    const techArticle = articles.find((item) => item.topicId === 'tech');
-
-    const before = await env.call('/api/ads/decide', {
-      token: zhoubao,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('before') },
+test('商品浏览 → 科技数码贡献 → 下一次媒体决策为个性化并优先科技商品', async () => {
+  await withEnv(async (env) => {
+    const tbToken = await env.login('taobaobao', 'xiaobai');
+    const view = await env.call('taobaobao', `/api/products/${TEST_PRODUCT_ID}/view`, {
+      method: 'POST', token: tbToken, body: { eventId: 'event-count-0001' },
     });
-    assert.equal(before.data.ad.campaignName, '零基础编程试听课');
+    assert.equal(view.status, 200);
+    assert.equal(view.data.counted, true);
+    assert.equal(view.data.amount, 2);
+    assert.equal(view.data.topicId, 'tech');
 
-    for (const [index, contentId] of ['shiyue-finance-1', 'shiyue-finance-2'].entries()) {
-      const event = await env.call('/api/events', {
-        token: shiyue,
-        method: 'POST',
-        body: {
-          eventId: rid(`finance-read-${index}`),
-          action: 'read',
-          contentId,
-          seconds: 22,
-          consentVersion: 1,
-        },
-      });
-      assert.equal(event.status, 200, JSON.stringify(event.data));
-      assert.equal(event.data.counted, true);
-      assert.equal(event.data.amount, 1);
-    }
-
-    // Same behavior retried with a new event ID is written but never counted twice.
-    const duplicateRead = await env.call('/api/events', {
-      token: shiyue,
-      method: 'POST',
-      body: {
-        eventId: rid('finance-read-dup'),
-        action: 'read',
-        contentId: 'shiyue-finance-1',
-        seconds: 22,
-        consentVersion: 1,
-      },
-    });
-    assert.equal(duplicateRead.status, 200);
-    assert.equal(duplicateRead.data.counted, false);
-    assert.equal(duplicateRead.data.reason, 'DUPLICATE_BEHAVIOR_TODAY');
-
-    const favoriteEventId = rid('favorite');
-    const favorite = await env.call('/api/favorites/toggle', {
-      token: shiyue,
-      method: 'POST',
-      body: { contentId: 'shiyue-finance-1', favorite: true, eventId: favoriteEventId, consentVersion: 1 },
-    });
-    assert.equal(favorite.data.counted, true);
-    assert.equal(favorite.data.amount, 4);
-
-    // Toggling the same favorite with fresh event IDs must not stack +4 each time.
-    const unfavorite = await env.call('/api/favorites/toggle', {
-      token: shiyue,
-      method: 'POST',
-      body: { contentId: 'shiyue-finance-1', favorite: false, eventId: rid('unfavorite'), consentVersion: 1 },
-    });
-    assert.equal(unfavorite.data.counted, true);
-    const refavorite = await env.call('/api/favorites/toggle', {
-      token: shiyue,
-      method: 'POST',
-      body: { contentId: 'shiyue-finance-1', favorite: true, eventId: rid('refavorite'), consentVersion: 1 },
-    });
-    assert.equal(refavorite.data.counted, true);
-    const favoriteAgain = await env.call('/api/favorites/toggle', {
-      token: shiyue,
-      method: 'POST',
-      body: { contentId: 'shiyue-finance-1', favorite: true, eventId: rid('favorite-again'), consentVersion: 1 },
-    });
-    assert.equal(favoriteAgain.data.counted, false);
-    assert.equal(favoriteAgain.data.reason, 'ALREADY_FAVORITE');
-
-    const interest = await env.call('/api/me/interest', { token: zhoubao });
-    const finance = interest.data.topics.find((topic) => topic.id === 'finance');
-    assert.equal(finance.raw, 6);
-    assert.equal(finance.bySite.length, 1);
-    assert.equal(finance.bySite[0].siteId, 'shiyue');
-    assert.equal(finance.interest, 0.6);
-
-    const after = await env.call('/api/ads/decide', {
-      token: zhoubao,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('after') },
-    });
-    assert.equal(after.data.ad.campaignName, '每天十分钟读懂财经');
-    assert.ok(after.data.ad.reasons.some((reason) => reason.includes('拾页')));
-  } finally {
-    await env.close();
-  }
-});
-
-test('新闻读完需要先有 20 秒有效阅读；播客 50% 行为可被其他站看到', async () => {
-  const env = await createTestEnvironment();
-  try {
-    const userId = env.insertReader('listen_reader', { personalizationEnabled: true });
-    const zhoubao = await env.sessionForUser(userId, 'zhoubao');
-    const shengyu = await env.sessionForUser(userId, 'shengyu');
-
-    const finishTooEarly = await env.call('/api/events', {
-      token: zhoubao,
-      method: 'POST',
-      body: {
-        eventId: rid('finish-before-read'),
-        action: 'finish',
-        contentId: 'zhoubao-travel-1',
-        seconds: 21,
-        progressPercent: 92,
-        consentVersion: 1,
-      },
-    });
-    assert.equal(finishTooEarly.status, 409);
-    assert.equal(finishTooEarly.data.error.code, 'READ_REQUIRED');
-
-    const read = await env.call('/api/events', {
-      token: zhoubao,
-      method: 'POST',
-      body: {
-        eventId: rid('news-read'),
-        action: 'read',
-        contentId: 'zhoubao-travel-1',
-        seconds: 21,
-        consentVersion: 1,
-      },
-    });
-    assert.equal(read.data.counted, true);
-    const finish = await env.call('/api/events', {
-      token: zhoubao,
-      method: 'POST',
-      body: {
-        eventId: rid('news-finish'),
-        action: 'finish',
-        contentId: 'zhoubao-travel-1',
-        seconds: 22,
-        progressPercent: 91,
-        consentVersion: 1,
-      },
-    });
-    assert.equal(finish.status, 200);
-    assert.equal(finish.data.counted, true);
-    assert.equal(finish.data.amount, 2);
-
-    const tooShort = await env.call('/api/events', {
-      token: shengyu,
-      method: 'POST',
-      body: {
-        eventId: rid('listen-short'),
-        action: 'listen',
-        contentId: 'shengyu-tech-1',
-        listenedSeconds: 5,
-        consentVersion: 1,
-      },
-    });
-    assert.equal(tooShort.status, 400);
-    assert.equal(tooShort.data.error.code, 'INSUFFICIENT_LISTEN_TIME');
-
-    const listen = await env.call('/api/events', {
-      token: shengyu,
-      method: 'POST',
-      body: {
-        eventId: rid('listen-ok'),
-        action: 'listen',
-        contentId: 'shengyu-tech-1',
-        listenedSeconds: 16,
-        consentVersion: 1,
-      },
-    });
-    assert.equal(listen.status, 200);
-    assert.equal(listen.data.counted, true);
-    assert.equal(listen.data.amount, 3);
-
-    // Read the profile while signed in on a different content site.
-    const profile = await env.call('/api/me/interest', { token: shengyu });
-    assert.equal(profile.data.topics.find((topic) => topic.id === 'travel').raw, 3);
-    assert.equal(profile.data.topics.find((topic) => topic.id === 'tech').raw, 3);
-    const travel = profile.data.topics.find((topic) => topic.id === 'travel');
-    assert.equal(travel.bySite[0].siteId, 'zhoubao');
-  } finally {
-    await env.close();
-  }
-});
-
-test('广告主建计划 → 提交审核 → 管理员通过 → 可投放/暂停/恢复 → 修改后重新审核', async () => {
-  const env = await createTestEnvironment();
-  try {
-    const admin = await env.login('admin', 'admin');
-    const advertiser = await env.login('admin', 'advertiser_tech');
-    const otherAdvertiser = await env.login('admin', 'advertiser_finance');
-    const publisher = await env.login('admin', 'publisher_zhoubao');
-
-    const ownList = await env.call('/api/campaigns', { token: advertiser });
-    assert.equal(ownList.status, 200);
-    assert.ok(ownList.data.items.every((item) => item.advertiserOrgId === 'code_academy'));
-
-    const allList = await env.call('/api/campaigns', { token: admin });
-    const existingTech = allList.data.items.find((item) => item.name === '零基础编程试听课');
-    assert.ok(existingTech);
-    const forbiddenCreate = await env.call('/api/campaigns', {
-      token: publisher,
-      method: 'POST',
-      body: { name: '站长不能建计划' },
-    });
-    assert.equal(forbiddenCreate.status, 403);
-    const forbiddenOther = await env.call(`/api/campaigns/${existingTech.id}`, { token: otherAdvertiser });
-    assert.equal(forbiddenOther.status, 403);
-
-    // Pause the original active tech plan so the new plan can be observed alone.
-    const pausedExisting = await env.call(`/api/campaigns/${existingTech.id}/pause`, {
-      token: admin,
-      method: 'POST',
-      body: { note: '验收隔离' },
-    });
-    assert.equal(pausedExisting.status, 200);
-    assert.equal(pausedExisting.data.effectiveStatus, 'PAUSED');
-
-    const input = {
-      name: '验收计划 · 新编程课',
-      topicId: 'tech',
-      startAt: '2026-12-01',
-      endAt: '2027-01-30',
-      totalBudgetCents: 5000,
-      frequencyPerDay: 3,
-      priority: 0.5,
-      creatives: [
-        {
-          slotId: 'zhoubao_feed',
-          title: '新编程课，从一个小作品开始',
-          body: '验收期间使用的独立素材，提交审核后才会投放。',
-          ctaText: '了解课程',
-          landingUrl: '/landing/review-test',
-          imageUrl: '/media/ads/code-course.svg',
-        },
-      ],
-    };
-    const created = await env.call('/api/campaigns', { token: advertiser, method: 'POST', body: input });
-    assert.equal(created.status, 200, JSON.stringify(created.data));
-    assert.equal(created.data.reviewStatus, 'DRAFT');
-    assert.equal(created.data.creativeVersion, 1);
-    const campaignId = created.data.id;
-
-    const submit = await env.call(`/api/campaigns/${campaignId}/submit`, { token: advertiser, method: 'POST' });
-    assert.equal(submit.data.reviewStatus, 'PENDING_REVIEW');
-
-    const forbiddenReview = await env.call(`/api/campaigns/${campaignId}/review`, {
-      token: advertiser,
-      method: 'POST',
-      body: { decision: 'APPROVE' },
-    });
-    assert.equal(forbiddenReview.status, 403);
-
-    const approve = await env.call(`/api/campaigns/${campaignId}/review`, {
-      token: admin,
-      method: 'POST',
-      body: { decision: 'APPROVE', note: '验收通过' },
-    });
-    assert.equal(approve.status, 200, JSON.stringify(approve.data));
-    assert.equal(approve.data.reviewStatus, 'APPROVED');
-    assert.equal(approve.data.effectiveStatus, 'ACTIVE');
-    assert.ok(approve.data.reviews.some((review) => review.action === 'APPROVED'));
-
-    const content = await env.contentList('zhoubao');
-    const techArticle = content.find((item) => item.topicId === 'tech');
-    const reader = await env.login('zhoubao', 'xiaobai');
-    const delivered = await env.call('/api/ads/decide', {
-      token: reader,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('new-plan') },
-    });
-    assert.equal(delivered.status, 200);
-    assert.equal(delivered.data.filled, true);
-    assert.equal(delivered.data.ad.campaignName, '验收计划 · 新编程课');
-
-    const pause = await env.call(`/api/campaigns/${campaignId}/pause`, { token: advertiser, method: 'POST' });
-    assert.equal(pause.data.effectiveStatus, 'PAUSED');
-    const pausedDecision = await env.call('/api/ads/decide', {
-      token: reader,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('paused') },
-    });
-    assert.equal(pausedDecision.data.filled, false);
-
-    const resume = await env.call(`/api/campaigns/${campaignId}/resume`, { token: advertiser, method: 'POST' });
-    assert.equal(resume.data.effectiveStatus, 'ACTIVE');
-
-    const modifiedInput = {
-      ...input,
-      creatives: [
-        {
-          ...input.creatives[0],
-          title: '新编程课 · 修改后的素材',
-          landingUrl: '/landing/review-test-v2',
-        },
-      ],
-    };
-    const modified = await env.call(`/api/campaigns/${campaignId}`, {
-      token: advertiser,
-      method: 'PUT',
-      body: modifiedInput,
-    });
-    assert.equal(modified.status, 200, JSON.stringify(modified.data));
-    assert.equal(modified.data.reviewStatus, 'PENDING_REVIEW');
-    assert.equal(modified.data.effectiveStatus, 'PENDING_REVIEW');
-    assert.equal(modified.data.creativeVersion, 2);
-    assert.equal(modified.data.creatives[0].title, '新编程课 · 修改后的素材');
-    assert.ok(modified.data.reviews.some((review) => review.action === 'UPDATED_NEEDS_REVIEW'));
-
-    const pendingDecision = await env.call('/api/ads/decide', {
-      token: reader,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('pending') },
-    });
-    assert.equal(pendingDecision.data.filled, false);
-
-    const reapprove = await env.call(`/api/campaigns/${campaignId}/review`, {
-      token: admin,
-      method: 'POST',
-      body: { decision: 'APPROVE', note: '修改后复审通过' },
-    });
-    assert.equal(reapprove.data.effectiveStatus, 'ACTIVE');
-    const reapprovedDecision = await env.call('/api/ads/decide', {
-      token: reader,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('reapproved') },
-    });
-    assert.equal(reapprovedDecision.data.filled, true);
-    assert.equal(reapprovedDecision.data.ad.title, '新编程课 · 修改后的素材');
-
-    // Publisher can read its own site but cannot list campaigns.
-    const publisherSites = await env.call('/api/backoffice/sites', { token: publisher });
-    assert.equal(publisherSites.status, 200);
-    assert.deepEqual(publisherSites.data.sites.map((site) => site.id), ['zhoubao']);
-    const publisherCampaigns = await env.call('/api/campaigns', { token: publisher });
-    assert.equal(publisherCampaigns.status, 403);
-  } finally {
-    await env.close();
-  }
-});
-
-test('点击先于曝光、重复确认与反馈：扣费只发生一次，反馈立即影响后续请求', async () => {
-  const env = await createTestEnvironment();
-  try {
-    const token = await env.guest('zhoubao');
-    const otherGuest = await env.guest('zhoubao');
-    const content = await env.contentList('zhoubao');
-    const techArticle = content.find((item) => item.topicId === 'tech');
-
-    const decision = await env.call('/api/ads/decide', {
-      token,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('guest') },
+    const bililiToken = await env.login('bilili', 'xiaobai');
+    const decision = await decide(env, 'bilili', bililiToken, {
+      slotId: 'bilili_feed', contentId: 'bili_sports_1',
     });
     assert.equal(decision.status, 200);
     assert.equal(decision.data.filled, true);
-    const ad = decision.data.ad;
-    assert.equal(ad.campaignName, '零基础编程试听课');
-    assert.equal(ad.ctaText, '领取试听');
+    assert.equal(decision.data.personalized, true);
+    assert.equal(decision.data.ad.topicId, 'tech');
+    assert.equal(decision.data.ad.productId, TEST_PRODUCT_ID);
+    assert.match(decision.data.reason, /淘宝宝/);
+    assert.match(decision.data.reason, /科技数码/);
+    assert.equal(decision.data.clickPath, `/api/ads/click/${decision.data.deliveryToken}`);
+    assert.equal(decision.data.creative.campaignId > 0, true);
+  });
+});
 
-    // Same request ID: one reservation only and identical response.
-    const retried = await env.call('/api/ads/decide', {
-      token,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: decision.data.requestId },
+test('访客与未达兴趣门槛的用户走非个性化兜底：只看页面主题，不显示商品兴趣理由', async () => {
+  await withEnv(async (env) => {
+    const guestToken = await env.guest('bilili');
+    const guestDecision = await decide(env, 'bilili', guestToken, {
+      slotId: 'bilili_feed', contentId: 'bili_sports_1',
     });
-    assert.equal(retried.data.ad.deliveryToken, ad.deliveryToken);
-    assert.equal(retried.data.decisionNo, decision.data.decisionNo);
+    assert.equal(guestDecision.status, 200);
+    assert.equal(guestDecision.data.filled, true);
+    assert.equal(guestDecision.data.personalized, false);
+    assert.equal(guestDecision.data.ad.topicId, 'sports');
+    assert.doesNotMatch(guestDecision.data.reason, /浏览过|兴趣/);
 
-    // Another session cannot confirm or provide feedback for this delivery.
-    const stolenConfirm = await env.call('/api/ads/impressions', {
-      token: otherGuest,
-      method: 'POST',
-      body: { deliveryToken: ad.deliveryToken },
+    const token = await env.login('bilili', 'xiaobai');
+    const fallback = await decide(env, 'bilili', token, {
+      slotId: 'bilili_feed', contentId: 'bili_sports_1',
     });
-    assert.equal(stolenConfirm.status, 403);
-    const stolenFeedback = await env.call('/api/ads/feedback', {
-      token: otherGuest,
-      method: 'POST',
-      body: { deliveryToken: ad.deliveryToken },
+    assert.equal(fallback.data.personalized, false);
+    assert.equal(fallback.data.ad.topicId, 'sports');
+    assert.equal(fallback.data.ad.personalized, false);
+  });
+});
+
+test('商品事件幂等：同一 eventId 不重复计数；同用户/商品/业务日第二次不计分；可幂等返回', async () => {
+  await withEnv(async (env) => {
+    const token = await env.login('taobaobao', 'xiaobai');
+    const first = await env.call('taobaobao', `/api/products/${TEST_PRODUCT_ID}/view`, {
+      method: 'POST', token, body: { eventId: 'event-dup-0001' },
     });
-    assert.equal(stolenFeedback.status, 403);
+    assert.equal(first.data.counted, true);
+    const repeat = await env.call('taobaobao', `/api/products/${TEST_PRODUCT_ID}/view`, {
+      method: 'POST', token, body: { eventId: 'event-dup-0001' },
+    });
+    assert.equal(repeat.status, 200);
+    assert.equal(repeat.data.duplicate, true);
+    assert.equal(repeat.data.amount, 2);
+    assert.equal(repeat.data.topicId, 'tech');
 
-    // Click arrives before the impression message.
-    const earlyClick = await env.call(ad.clickUrl, { redirect: 'manual' });
-    assert.equal(earlyClick.status, 302);
-    assert.equal(earlyClick.headers.get('location'), '/landing/code-course');
+    const nextEvent = await env.call('taobaobao', `/api/products/${TEST_PRODUCT_ID}/view`, {
+      method: 'POST', token, body: { eventId: 'event-dup-0002' },
+    });
+    assert.equal(nextEvent.data.counted, false);
+    assert.equal(nextEvent.data.amount, 0);
+    assert.equal(nextEvent.data.reason, 'DUPLICATE_VIEW_TODAY');
+    assert.equal(env.adsDb.prepare('SELECT COUNT(*) AS c FROM interest_contributions WHERE uid = 3').get().c, 1);
+    assert.equal(env.adsDb.prepare('SELECT COUNT(*) AS c FROM product_view_events WHERE uid = 3').get().c, 2);
 
-    const impression = await env.call('/api/ads/impressions', {
-      token,
+    const conflict = await env.siteApi('taobaobao', '/api/product-events', {
       method: 'POST',
-      body: { deliveryToken: ad.deliveryToken },
+      body: { localUserId: 2, eventId: 'event-dup-0001', productId: TEST_PRODUCT_ID, action: 'view', consentVersion: 1 },
+    });
+    assert.equal(conflict.status, 409, '事件编号已被其他用户占用');
+    assert.equal(conflict.data.error.code, 'EVENT_ID_CONFLICT');
+  });
+});
+
+test('媒体阅读不增加广告兴趣；事件只有 action=view 且主题来自 product_ref', async () => {
+  await withEnv(async (env) => {
+    const biliToken = await env.login('bilili', 'xiaobai');
+    const before = await env.call('bilili', '/api/me/interest', { token: biliToken });
+    assert.equal(before.status, 200);
+    const beforeRaw = before.data.totalRaw;
+    // 阅读/播放内容只发生在媒体站本地，不会调用任何广告兴趣接口。
+    const detail = await env.call('bilili', '/api/content/bili_tech_1', { token: biliToken });
+    assert.equal(detail.status, 200);
+    const after = await env.call('bilili', '/api/me/interest', { token: biliToken });
+    assert.equal(after.data.totalRaw, beforeRaw);
+    assert.equal(after.data.contributions.length, 0);
+
+    const badAction = await env.siteApi('taobaobao', '/api/product-events', {
+      method: 'POST',
+      body: { localUserId: 3, eventId: 'event-action-0001', productId: TEST_PRODUCT_ID, action: 'read', consentVersion: 1 },
+    });
+    assert.equal(badAction.status, 400);
+    assert.equal(badAction.data.error.code, 'UNSUPPORTED_ACTION');
+
+    // 客户端声称的 topicId 不被信任：product_ref 才是主题来源。
+    const view = await env.siteApi('taobaobao', '/api/product-events', {
+      method: 'POST',
+      body: { localUserId: 3, eventId: 'event-topic-0001', productId: TEST_PRODUCT_ID, action: 'view', topicId: 'finance', consentVersion: 1 },
+    });
+    assert.equal(view.status, 200);
+    assert.equal(view.data.topicId, 'tech');
+    assert.equal(env.adsDb.prepare("SELECT COUNT(*) AS c FROM interest_contributions WHERE topic_id = 'finance'").get().c, 0);
+  });
+});
+
+test('关闭个性化后不计新浏览且只按页面主题；重新开启恢复；清除历史递增版本并拒绝旧事件', async () => {
+  await withEnv(async (env) => {
+    const tbToken = await env.login('taobaobao', 'xiaobai');
+    const biliToken = await env.login('bilili', 'xiaobai');
+
+    const off = await env.call('bilili', '/api/me/personalization', {
+      method: 'PUT', token: biliToken, body: { enabled: false },
+    });
+    assert.equal(off.status, 200);
+    assert.equal(off.data.enabled, false);
+    const viewOff = await env.call('taobaobao', `/api/products/${TEST_PRODUCT_ID}/view`, {
+      method: 'POST', token: tbToken, body: { eventId: 'event-off-0001' },
+    });
+    assert.equal(viewOff.data.counted, false);
+    assert.equal(viewOff.data.reason, 'PERSONALIZATION_OFF');
+    const pageOnly = await decide(env, 'bilili', biliToken, { slotId: 'bilili_feed', contentId: 'bili_sports_1' });
+    assert.equal(pageOnly.data.personalized, false);
+    assert.equal(pageOnly.data.ad.topicId, 'sports');
+
+    const on = await env.call('bilili', '/api/me/personalization', {
+      method: 'PUT', token: biliToken, body: { enabled: true },
+    });
+    assert.equal(on.data.enabled, true);
+    const viewOn = await env.call('taobaobao', `/api/products/${TEST_PRODUCT_ID}/view`, {
+      method: 'POST', token: tbToken, body: { eventId: 'event-on-0001' },
+    });
+    assert.equal(viewOn.data.counted, true);
+
+    const cleared = await env.call('bilili', '/api/me/personalization', {
+      method: 'PUT', token: biliToken, body: { clearHistory: true },
+    });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.data.consentVersion, 2);
+    assert.equal(cleared.data.cleared, true);
+    assert.equal(env.adsDb.prepare('SELECT COUNT(*) AS c FROM interest_contributions WHERE uid = 3').get().c, 0);
+
+    const stale = await env.siteApi('taobaobao', '/api/product-events', {
+      method: 'POST',
+      body: { localUserId: 3, eventId: 'event-stale-0001', productId: TEST_PRODUCT_ID, action: 'view', consentVersion: 1 },
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.error.code, 'STALE_CONSENT_VERSION');
+    const afterClear = await decide(env, 'bilili', biliToken, { slotId: 'bilili_feed', contentId: 'bili_sports_1' });
+    assert.equal(afterClear.data.personalized, false);
+  });
+});
+
+test('管理员兴趣档案：人工权重、重置、清除历史均立即改变排序并留下审计记录', async () => {
+  await withEnv(async (env) => {
+    const tbToken = await env.login('taobaobao', 'xiaobai');
+    await env.call('taobaobao', `/api/products/${TEST_PRODUCT_ID}/view`, {
+      method: 'POST', token: tbToken, body: { eventId: 'event-admin-0001' },
+    });
+    const admin = await env.adminLogin('admin');
+    const list = await env.call('ads', '/api/admin/interest-profiles', { token: admin });
+    assert.equal(list.status, 200);
+    assert.ok(list.data.profiles.some((p) => p.uid === 3));
+    const detail = await env.call('ads', '/api/admin/interest-profiles/3', { token: admin });
+    const tech = detail.data.topics.find((t) => t.id === 'tech');
+    assert.equal(tech.contributionCount, 1);
+    assert.ok(tech.interest > 0.1);
+    assert.match(detail.data.displayName, /^读者 #3$/);
+
+    const set = await env.call('ads', '/api/admin/interest-profiles/3/topics/travel', {
+      token: admin, method: 'PUT', body: { manualWeight: 20, note: '人工提升旅行主题用于验收' },
+    });
+    assert.equal(set.status, 200);
+    const travel = set.data.topics.find((t) => t.id === 'travel');
+    assert.equal(travel.manualWeight, 20);
+    assert.ok(travel.interest > tech.interest);
+    assert.equal(set.data.adminLogs[0].action, 'SET_MANUAL_WEIGHT');
+    assert.equal(set.data.adminLogs[0].actorName, '知投管理员');
+    assert.equal(set.data.adminLogs[0].beforeWeight, 0);
+    assert.equal(set.data.adminLogs[0].afterWeight, 20);
+    assert.match(set.data.adminLogs[0].note, /人工提升旅行/);
+
+    const biliToken = await env.login('bilili', 'xiaobai');
+    const boosted = await decide(env, 'bilili', biliToken, { slotId: 'bilili_feed', contentId: 'bili_sports_1' });
+    assert.equal(boosted.data.personalized, true);
+    assert.equal(boosted.data.ad.topicId, 'travel');
+
+    const reset = await env.call('ads', '/api/admin/interest-profiles/3/topics/travel', {
+      token: admin, method: 'DELETE', body: { note: '验收后重置' },
+    });
+    assert.equal(reset.status, 200);
+    assert.equal(reset.data.topics.find((t) => t.id === 'travel').manualWeight, 0);
+    assert.equal(reset.data.adminLogs[0].action, 'RESET_MANUAL_WEIGHT');
+    const afterReset = await decide(env, 'bilili', biliToken, { slotId: 'bilili_feed', contentId: 'bili_sports_1' });
+    assert.equal(afterReset.data.personalized, true);
+    assert.equal(afterReset.data.ad.topicId, 'tech');
+
+    const cleared = await env.call('ads', '/api/admin/interest-profiles/3/clear-history', {
+      token: admin, method: 'POST', body: { note: '验收清除' },
+    });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.data.consentVersion, 2);
+    assert.equal(cleared.data.contributions.length, 0);
+    assert.equal(cleared.data.adminLogs[0].action, 'CLEAR_HISTORY');
+    const afterClear = await decide(env, 'bilili', biliToken, { slotId: 'bilili_feed', contentId: 'bili_sports_1' });
+    assert.equal(afterClear.data.personalized, false);
+  });
+});
+
+test('商家商品管理与同步：新增商品、快照进入 ads、上下架可同步', async () => {
+  await withEnv(async (env) => {
+    const merchant = await env.loginMerchant();
+    const options = await env.call('taobaobao', '/api/merchant/options', { token: merchant });
+    assert.equal(options.status, 200);
+    assert.ok(options.data.slots.length >= 4);
+
+    const created = await env.call('taobaobao', '/api/merchant/products', {
+      method: 'POST', token: merchant,
+      body: {
+        name: '验收测试商品', category: '测试分类', topicId: 'culture',
+        description: '用于验证淘宝宝商品快照同步。', priceCents: 12345, imageUrl: '', status: 'active',
+      },
+    });
+    assert.equal(created.status, 200);
+    assert.equal(created.data.synced, true);
+    const productId = created.data.product.productId;
+    assert.match(productId, /^tb_/);
+    const ref = env.adsDb.prepare('SELECT * FROM product_ref WHERE product_id = ?').get(productId);
+    assert.equal(ref.status, 'active');
+    assert.equal(ref.topic_id, 'culture');
+    assert.match(ref.landing_url, new RegExp(`/products/${productId}$`));
+
+    const off = await env.call('taobaobao', `/api/merchant/products/${productId}/status`, {
+      method: 'POST', token: merchant, body: { status: 'inactive' },
+    });
+    assert.equal(off.status, 200);
+    assert.equal(off.data.product.status, 'inactive');
+    assert.equal(env.adsDb.prepare('SELECT status FROM product_ref WHERE product_id = ?').get(productId).status, 'inactive');
+
+    const rejected = await env.call('taobaobao', '/api/merchant/campaigns', {
+      method: 'POST', token: merchant,
+      body: {
+        name: '下架商品测试计划', productId,
+        startAt: '2026-12-16', endAt: '2026-12-30', totalBudgetCents: 10000,
+        frequencyPerDay: 3, priority: 0.5,
+        creatives: [{ slotId: 'bilili_feed', title: '测试标题', body: '测试正文', ctaText: '去看看' }],
+      },
+    });
+    assert.equal(rejected.status, 400, '已下架商品不能创建广告计划');
+    assert.equal(rejected.data.error.code, 'PRODUCT_INACTIVE');
+  });
+});
+
+test('商家推广商品 → 草稿 → 待审核 → 管理员通过 → 进入决策；修改已通过计划需重审', async () => {
+  await withEnv(async (env) => {
+    const merchant = await env.loginMerchant();
+    const created = await env.call('taobaobao', '/api/merchant/products', {
+      method: 'POST', token: merchant,
+      body: {
+        name: '文化手账联名款', category: '文创文具', topicId: 'culture',
+        description: '用于验证商品广告生命周期的文创商品。', priceCents: 12900, imageUrl: '', status: 'active',
+      },
+    });
+    const productId = created.data.product.productId;
+    const body = {
+      name: '文化手账联名款 · 商品推广', productId,
+      startAt: '2026-12-16', endAt: '2026-12-30', totalBudgetCents: 500000,
+      frequencyPerDay: 3, priority: 1,
+      creatives: ['bilili_feed', 'bilili_video', 'weibobo_feed', 'weibobo_post'].map((slotId) => ({
+        slotId, title: '文化手账联名款', body: '把读过的书和走过的路留在纸上。', ctaText: '去淘宝宝看看', imageUrl: '',
+      })),
+    };
+    const draft = await env.call('taobaobao', '/api/merchant/campaigns', { method: 'POST', token: merchant, body });
+    assert.equal(draft.status, 200);
+    assert.equal(draft.data.reviewStatus, 'DRAFT');
+    assert.equal(draft.data.productId, productId);
+    assert.equal(draft.data.topicId, 'culture');
+    assert.equal(draft.data.creatives.length, 4);
+    for (const creative of draft.data.creatives) {
+      assert.match(creative.landingUrl, new RegExp(`/products/${productId}$`));
+    }
+
+    const submitted = await env.call('taobaobao', `/api/merchant/campaigns/${draft.data.id}/submit`, {
+      method: 'POST', token: merchant, body: {},
+    });
+    assert.equal(submitted.data.reviewStatus, 'PENDING_REVIEW');
+
+    const admin = await env.adminLogin('admin');
+    const previewBefore = await env.call('ads', '/api/admin/preview', {
+      method: 'POST', token: admin, body: { userId: 3, siteId: 'bilili', slotId: 'bilili_feed', contentId: 'bili_culture_1' },
+    });
+    assert.equal(previewBefore.status, 200);
+    const pendingCandidate = previewBefore.data.candidates.find((c) => c.campaignId === draft.data.id);
+    assert.ok(pendingCandidate);
+    assert.equal(pendingCandidate.eligible, false);
+    assert.ok(pendingCandidate.blockingReasons.some((r) => r.includes('待审核')));
+
+    const approved = await env.call('ads', `/api/campaigns/${draft.data.id}/review`, {
+      method: 'POST', token: admin, body: { decision: 'APPROVE', note: '验收通过' },
+    });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.data.reviewStatus, 'APPROVED');
+
+    const previewAfter = await env.call('ads', '/api/admin/preview', {
+      method: 'POST', token: admin, body: { userId: 3, siteId: 'bilili', slotId: 'bilili_feed', contentId: 'bili_culture_1' },
+    });
+    assert.equal(previewAfter.data.winner.campaignId, draft.data.id);
+    assert.equal(previewAfter.data.personalizedMode, false);
+    assert.equal(previewAfter.data.winner.topicId, 'culture');
+
+    const edited = await env.call('taobaobao', `/api/merchant/campaigns/${draft.data.id}`, {
+      method: 'PUT', token: merchant, body: { ...body, name: '文化手账联名款 · 重审' },
+    });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.data.reviewStatus, 'PENDING_REVIEW', '修改已通过计划自动重新送审');
+    assert.equal(edited.data.approvedAt, null);
+
+    const missingReason = await env.call('ads', `/api/campaigns/${draft.data.id}/review`, {
+      method: 'POST', token: admin, body: { decision: 'REJECT' },
+    });
+    assert.equal(missingReason.status, 400, '驳回必须填写原因');
+    const rejected = await env.call('ads', `/api/campaigns/${draft.data.id}/review`, {
+      method: 'POST', token: admin, body: { decision: 'REJECT', note: '素材文案需补充规格信息' },
+    });
+    assert.equal(rejected.status, 200);
+    assert.equal(rejected.data.reviewStatus, 'REJECTED');
+    assert.equal(rejected.data.rejectionNote, '素材文案需补充规格信息');
+    const resubmitted = await env.call('taobaobao', `/api/merchant/campaigns/${draft.data.id}/submit`, {
+      method: 'POST', token: merchant, body: {},
+    });
+    assert.equal(resubmitted.status, 200);
+    assert.equal(resubmitted.data.reviewStatus, 'PENDING_REVIEW', '驳回后修改可重新提交');
+  });
+});
+
+test('停掉 bilili BFF 不影响 ads、淘宝宝与微博博；其余站点独立工作', async () => {
+  const env = await createTestEnvironment();
+  try {
+    await new Promise((resolve) => {
+      env.sites.bilili.server.close(resolve);
+      env.sites.bilili.server.closeAllConnections?.();
+    });
+    const products = await env.call('taobaobao', '/api/products');
+    assert.equal(products.status, 200);
+    assert.ok(products.data.products.length >= 12);
+    const meta = await env.call('ads', '/api/meta');
+    assert.equal(meta.status, 200);
+    const guest = await env.guest('weibobo');
+    const decision = await decide(env, 'weibobo', guest, {
+      slotId: 'weibobo_feed', contentId: 'wb_tech_1',
+    });
+    assert.equal(decision.status, 200);
+    assert.equal(decision.data.filled, true);
+    const admin = await env.adminLogin('admin');
+    assert.equal((await env.call('ads', '/api/reports', { token: admin })).status, 200);
+  } finally {
+    await env.close();
+  }
+});
+
+test('服务端广告计划校验：必须绑定商品、外部落地 URL 被拒绝、主题/落地页由商品推导', async () => {
+  await withEnv(async (env) => {
+    const advertiser = await env.adminLogin('advertiser');
+    const base = {
+      name: '校验测试', productId: TEST_PRODUCT_ID,
+      startAt: '2026-12-16', endAt: '2026-12-30', totalBudgetCents: 10000,
+      frequencyPerDay: 3, priority: 0.5,
+      creatives: [{ slotId: 'bilili_feed', title: '测试标题', body: '测试正文', ctaText: '去看看' }],
+    };
+    const noProduct = await env.call('ads', '/api/campaigns', {
+      method: 'POST', token: advertiser, body: { ...base, productId: '' },
+    });
+    assert.equal(noProduct.status, 400);
+
+    const badLanding = await env.call('ads', '/api/campaigns', {
+      method: 'POST', token: advertiser,
+      body: { ...base, creatives: [{ ...base.creatives[0], landingUrl: 'https://evil.example/x' }] },
+    });
+    assert.equal(badLanding.status, 400);
+    assert.equal(badLanding.data.error.code, 'INVALID_LANDING_URL');
+
+    const badBudget = await env.call('ads', '/api/campaigns', {
+      method: 'POST', token: advertiser, body: { ...base, totalBudgetCents: 21 },
+    });
+    assert.equal(badBudget.status, 400);
+    assert.equal(badBudget.data.error.code, 'BUDGET_TOO_LOW');
+
+    const badSlot = await env.call('ads', '/api/campaigns', {
+      method: 'POST', token: advertiser,
+      body: { ...base, creatives: [{ ...base.creatives[0], slotId: 'not_exist_slot' }] },
+    });
+    assert.equal(badSlot.status, 400);
+    assert.equal(badSlot.data.error.code, 'INVALID_SLOT');
+
+    const unrelatedTopic = await env.call('ads', '/api/campaigns', {
+      method: 'POST', token: advertiser, body: { ...base, topicId: 'finance' },
+    });
+    assert.equal(unrelatedTopic.status, 400, '无关主题必须被服务端拒绝');
+    assert.equal(unrelatedTopic.data.error.code, 'TOPIC_MISMATCH');
+
+    const good = await env.call('ads', '/api/campaigns', {
+      method: 'POST', token: advertiser, body: base,
+    });
+    assert.equal(good.status, 200);
+    assert.equal(good.data.topicId, 'tech', '主题来自绑定商品');
+    assert.equal(good.data.memberId, 'taobaobao');
+    assert.match(good.data.landingUrl, /\/products\/tb_p_003$/);
+  });
+});
+
+test('曝光 + 首次有效点击双计费、账本唯一、重复点击幂等、报表与对账一致', async () => {
+  await withEnv(async (env) => {
+    const tbToken = await env.login('taobaobao', 'xiaobai');
+    await env.call('taobaobao', `/api/products/${TEST_PRODUCT_ID}/view`, {
+      method: 'POST', token: tbToken, body: { eventId: 'event-billing-0001' },
+    });
+    const biliToken = await env.login('bilili', 'xiaobai');
+    const decision = await decide(env, 'bilili', biliToken, { slotId: 'bilili_feed', contentId: 'bili_sports_1' });
+    assert.equal(decision.data.filled, true);
+    const campaignId = decision.data.creative.campaignId;
+    const token = decision.data.deliveryToken;
+    let campaign = env.adsDb.prepare('SELECT * FROM campaigns WHERE id = ?').get(campaignId);
+    assert.equal(campaign.impression_reserved_cents, 2);
+    assert.equal(campaign.click_reserved_cents, 20);
+    assert.equal(campaign.spent_cents, 0);
+
+    // 未曝光先点击：拒绝且不产生点击账本。
+    const earlyClick = await env.call('bilili', '/api/ads/clicks', {
+      method: 'POST', token: biliToken, body: { deliveryToken: token },
+    });
+    assert.equal(earlyClick.status, 409);
+    assert.equal(earlyClick.data.error.code, 'NOT_IMPRESSED');
+
+    const impression = await env.call('bilili', '/api/ads/impressions', {
+      method: 'POST', token: biliToken, body: { deliveryToken: token },
     });
     assert.equal(impression.status, 200);
     assert.equal(impression.data.status, 'IMPRESSED');
     assert.equal(impression.data.chargedCents, 2);
+    campaign = env.adsDb.prepare('SELECT * FROM campaigns WHERE id = ?').get(campaignId);
+    assert.equal(campaign.spent_cents, 2);
+    assert.equal(campaign.impression_reserved_cents, 0);
+    assert.equal(campaign.click_reserved_cents, 20);
+    const ledgerAfterImpression = env.adsDb
+      .prepare('SELECT kind, amount_cents FROM billing_ledger WHERE delivery_id = ? ORDER BY id')
+      .all(env.adsDb.prepare('SELECT id FROM ad_deliveries WHERE delivery_token = ?').get(token).id);
+    assert.deepEqual(ledgerAfterImpression.map((row) => ({ ...row })), [{ kind: 'impression', amount_cents: 2 }]);
 
-    const duplicates = await Promise.all(
-      Array.from({ length: 10 }, () =>
-        env.call('/api/ads/impressions', {
-          token,
-          method: 'POST',
-          body: { deliveryToken: ad.deliveryToken },
-        }),
-      ),
-    );
-    for (const duplicate of duplicates) {
-      assert.equal(duplicate.status, 200);
-      assert.equal(duplicate.data.duplicate, true);
-      assert.equal(duplicate.data.chargedCents, 0);
-    }
+    const firstClick = await env.rawCall(env.sites.bilili.base, decision.data.clickPath, { token: biliToken });
+    assert.equal(firstClick.status, 302);
+    assert.match(firstClick.headers.get('location'), /\/products\/tb_p_003$/);
+    campaign = env.adsDb.prepare('SELECT * FROM campaigns WHERE id = ?').get(campaignId);
+    assert.equal(campaign.spent_cents, 22);
+    assert.equal(campaign.click_reserved_cents, 0);
+    const duplicateClick = await env.call('bilili', '/api/ads/clicks', {
+      method: 'POST', token: biliToken, body: { deliveryToken: token },
+    });
+    assert.equal(duplicateClick.status, 200);
+    assert.equal(duplicateClick.data.duplicate, true);
+    assert.equal(duplicateClick.data.chargedCents, 0);
+    assert.match(duplicateClick.data.landingUrl, /\/products\/tb_p_003$/);
 
-    // Repeated click is idempotent.
-    const lateClick = await env.call(ad.clickUrl, { redirect: 'manual' });
-    assert.equal(lateClick.status, 302);
+    const ledgerRows = env.adsDb
+      .prepare('SELECT kind, unit_price_cents, amount_cents FROM billing_ledger ORDER BY id')
+      .all();
+    assert.deepEqual(ledgerRows.map((row) => ({ ...row })), [
+      { kind: 'impression', unit_price_cents: 2, amount_cents: 2 },
+      { kind: 'click', unit_price_cents: 20, amount_cents: 20 },
+    ]);
 
-    const admin = await env.login('admin', 'admin');
-    const report = await env.call('/api/reports?groupBy=site', { token: admin });
-    assert.equal(report.status, 200, JSON.stringify(report.data));
+    const admin = await env.adminLogin('admin');
+    const rec = await env.call('ads', '/api/admin/reconcile', { token: admin });
+    assert.equal(rec.status, 200);
+    assert.equal(rec.data.consistent, true);
+    assert.equal(rec.data.issues.length, 0);
+    assert.equal(rec.data.totals.ledgerCents, 22);
+    assert.equal(rec.data.totals.impressionLedgerCents, 2);
+    assert.equal(rec.data.totals.clickLedgerCents, 20);
+    assert.equal(rec.data.totals.clickReservedCents, 0);
+    const report = await env.call('ads', '/api/reports?groupBy=site', { token: admin });
     assert.equal(report.data.totals.impressions, 1);
     assert.equal(report.data.totals.clicks, 1);
-    assert.equal(report.data.totals.spendCents, 2);
-    assert.equal(report.data.totals.ctr, 1);
-    assert.equal(report.data.totals.mediaShareCents, 1);
-    assert.equal(report.data.rows.find((row) => row.siteId === 'zhoubao').clicks, 1);
-    const sourceRows = report.data.interestSources;
-    assert.equal(sourceRows.length, 1);
-    assert.equal(sourceRows[0].sourceLabel, '当前页面（无跨站兴趣）');
-    assert.equal(sourceRows[0].siteId, 'zhoubao');
-
-    const reconcile = await env.call('/api/admin/reconcile', { token: admin });
-    assert.equal(reconcile.data.consistent, true);
-    assert.equal(reconcile.data.totals.campaignSpentCents, 2);
-    assert.equal(reconcile.data.totals.ledgerCents, 2);
-
-    const feedback = await env.call('/api/ads/feedback', {
-      token,
-      method: 'POST',
-      body: { deliveryToken: ad.deliveryToken },
-    });
-    assert.equal(feedback.status, 200);
-    assert.equal(feedback.data.subjectType, 'session');
-    assert.equal(feedback.data.releasedCurrentReservation, false);
-
-    const blockedDecision = await env.call('/api/ads/decide', {
-      token,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('blocked') },
-    });
-    assert.equal(blockedDecision.status, 200);
-    assert.equal(blockedDecision.data.filled, false);
-    assert.equal(blockedDecision.data.fallback.label, '推荐阅读');
-    assert.equal(blockedDecision.data.fallback.kind, 'inhouse');
-    assert.ok(blockedDecision.data.fallback.content !== null);
-  } finally {
-    await env.close();
-  }
+    assert.equal(report.data.totals.impressionSpendCents, 2);
+    assert.equal(report.data.totals.clickSpendCents, 20);
+    assert.equal(report.data.totals.spendCents, 22);
+    assert.equal(report.data.totals.mediaShareCents, 15, 'floor(22×70%)=15');
+    assert.equal(report.data.ledgerCheck.consistent, true);
+  });
 });
 
-test('管理员投放实验室：只读预览、排除站点后排序变化，不产生任何画像/预算/曝光写入', async () => {
+test('未确认曝光与未点击归因都会释放对应预占；之后确认/点击被拒绝', async () => {
+  await withEnv(async (env) => {
+    const token = await env.login('bilili', 'xiaobai');
+    const first = await decide(env, 'bilili', token, { slotId: 'bilili_feed', contentId: 'bili_sports_1' });
+    const token1 = first.data.deliveryToken;
+    const delivery1 = env.adsDb.prepare('SELECT * FROM ad_deliveries WHERE delivery_token = ?').get(token1);
+    const c1 = env.adsDb.prepare('SELECT * FROM campaigns WHERE id = ?').get(delivery1.campaign_id);
+    assert.equal(c1.impression_reserved_cents, 2);
+    assert.equal(c1.click_reserved_cents, 20);
+    env.advanceMs(121_000);
+    const released = env.adsServices.ads.releaseExpired(env.clock.value);
+    assert.ok(released.released >= 1);
+    const after = env.adsDb.prepare('SELECT * FROM campaigns WHERE id = ?').get(delivery1.campaign_id);
+    assert.equal(after.impression_reserved_cents, 0);
+    assert.equal(after.click_reserved_cents, 0);
+    assert.equal(after.spent_cents, 0);
+    assert.equal(env.adsDb.prepare('SELECT status FROM ad_deliveries WHERE id = ?').get(delivery1.id).status, 'RELEASED');
+    const late = await env.call('bilili', '/api/ads/impressions', {
+      method: 'POST', token, body: { deliveryToken: token1 },
+    });
+    assert.equal(late.status, 409);
+    assert.equal(late.data.error.code, 'DELIVERY_EXPIRED');
+
+    const second = await decide(env, 'bilili', token, { slotId: 'bilili_feed', contentId: 'bili_sports_1' });
+    const token2 = second.data.deliveryToken;
+    const delivery2 = env.adsDb.prepare('SELECT * FROM ad_deliveries WHERE delivery_token = ?').get(token2);
+    const imp = await env.call('bilili', '/api/ads/impressions', {
+      method: 'POST', token, body: { deliveryToken: token2 },
+    });
+    assert.equal(imp.status, 200);
+    env.advanceMs(1801_000);
+    const released2 = env.adsServices.ads.releaseExpired(env.clock.value);
+    assert.ok(released2.clickReservesReleased >= 1);
+    const c2 = env.adsDb.prepare('SELECT * FROM campaigns WHERE id = ?').get(delivery2.campaign_id);
+    assert.equal(c2.spent_cents, 2);
+    assert.equal(c2.click_reserved_cents, 0);
+    const lateClick = await env.call('bilili', '/api/ads/clicks', {
+      method: 'POST', token, body: { deliveryToken: token2 },
+    });
+    assert.equal(lateClick.status, 410);
+    assert.equal(lateClick.data.error.code, 'AD_EXPIRED');
+    const rec = await env.call('ads', '/api/admin/reconcile', { token: await env.adminLogin('admin') });
+    assert.equal(rec.data.consistent, true);
+  });
+});
+
+test('后台角色权限：广告投放商仅淘宝宝、广告位提供者仅本媒体、管理员全局', async () => {
+  await withEnv(async (env) => {
+    const admin = await env.adminLogin('admin');
+    const advertiser = await env.adminLogin('advertiser');
+    const pubBili = await env.adminLogin('publisher_bilili');
+    const pubWb = await env.adminLogin('publisher_weibobo');
+
+    const adminReports = await env.call('ads', '/api/reports?groupBy=site', { token: admin });
+    assert.equal(adminReports.status, 200);
+    const advertiserReports = await env.call('ads', '/api/reports?groupBy=site', { token: advertiser });
+    assert.equal(advertiserReports.status, 200);
+    for (const row of advertiserReports.data.rows) assert.equal(row.siteId, 'taobaobao');
+    const advertiserOther = await env.call('ads', '/api/reports?siteId=bilili', { token: advertiser });
+    assert.equal(advertiserOther.status, 403);
+
+    const bililiReports = await env.call('ads', '/api/reports?groupBy=site', { token: pubBili });
+    assert.equal(bililiReports.status, 200);
+    for (const row of bililiReports.data.rows) assert.equal(row.siteId, 'bilili');
+    assert.equal((await env.call('ads', '/api/reports?siteId=weibobo', { token: pubBili })).status, 403);
+    assert.equal((await env.call('ads', '/api/reports?siteId=bilili', { token: pubWb })).status, 403);
+
+    const campaigns = await env.call('ads', '/api/campaigns', { token: advertiser });
+    assert.equal(campaigns.status, 200);
+    assert.ok(campaigns.data.items.every((item) => item.memberId === 'taobaobao'));
+    assert.equal((await env.call('ads', '/api/admin/interest-profiles', { token: advertiser })).status, 403);
+    assert.equal((await env.call('ads', '/api/admin/members', { token: pubBili })).status, 403);
+    assert.equal((await env.call('ads', '/api/campaigns/1/review', {
+      method: 'POST', token: advertiser, body: { decision: 'APPROVE' },
+    })).status, 403);
+    // 广告位提供者只能看到本媒体的广告位。
+    const slots = await env.call('ads', '/api/admin/slots', { token: pubBili });
+    assert.equal(slots.status, 200);
+    assert.ok(slots.data.slots.length > 0);
+    assert.ok(slots.data.slots.every((slot) => slot.memberId === 'bilili'));
+  });
+});
+
+test('停用会员立即生效：媒体请求被拒绝，电商商品同步被拒绝；重新启用恢复', async () => {
+  await withEnv(async (env) => {
+    const admin = await env.adminLogin('admin');
+    await env.call('ads', '/api/admin/members/weibobo', { token: admin, method: 'PATCH', body: { status: 'disabled' } });
+    const wbToken = await env.guest('weibobo');
+    const blocked = await env.call('weibobo', '/api/ads/decide', {
+      method: 'POST', token: wbToken,
+      body: { slotId: 'weibobo_feed', contentId: 'wb_tech_1', requestId: 'req-disabled-0001' },
+    });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.data.error.code, 'MEMBER_DISABLED');
+    await env.call('ads', '/api/admin/members/weibobo', { token: admin, method: 'PATCH', body: { status: 'active' } });
+    const restored = await env.call('weibobo', '/api/ads/decide', {
+      method: 'POST', token: wbToken,
+      body: { slotId: 'weibobo_feed', contentId: 'wb_tech_1', requestId: 'req-disabled-0002' },
+    });
+    assert.equal(restored.status, 200);
+
+    await env.call('ads', '/api/admin/members/taobaobao', { token: admin, method: 'PATCH', body: { status: 'disabled' } });
+    const tbToken = await env.login('taobaobao', 'xiaobai');
+    const view = await env.call('taobaobao', `/api/products/${TEST_PRODUCT_ID}/view`, {
+      method: 'POST', token: tbToken, body: { eventId: 'event-disabled-0001' },
+    });
+    assert.equal(view.status, 403);
+    assert.equal(view.data.error.code, 'MEMBER_DISABLED');
+    const sync = await env.siteApi('taobaobao', `/api/member/products/${TEST_PRODUCT_ID}`, {
+      method: 'PUT', body: { name: 'x', topicId: 'tech', priceCents: 100, status: 'active' },
+    });
+    assert.equal(sync.status, 403);
+    await env.call('ads', '/api/admin/members/taobaobao', { token: admin, method: 'PATCH', body: { status: 'active' } });
+    const restoredView = await env.call('taobaobao', `/api/products/${TEST_PRODUCT_ID}/view`, {
+      method: 'POST', token: tbToken, body: { eventId: 'event-disabled-0002' },
+    });
+    assert.equal(restoredView.status, 200);
+  });
+});
+
+test('广告服务停止时：媒体正文仍可访问，广告请求明确降级而非阻断正文', async () => {
   const env = await createTestEnvironment();
   try {
-    const admin = await env.login('admin', 'admin');
-    const options = await env.call('/api/admin/lab-options', { token: admin });
-    assert.equal(options.status, 200);
-    const lin = options.data.users.find((user) => user.username === 'xiaolin');
-    assert.ok(lin);
-    const site = options.data.sites.find((item) => item.id === 'zhoubao');
-    const techArticle = site.content.find((item) => item.topicId === 'tech');
-    const slot = site.slots.find((item) => item.id === 'zhoubao_feed');
+    const guest = await env.guest('bilili');
+    const before = await env.call('bilili', '/api/content/bili_tech_1', { token: guest });
+    assert.equal(before.status, 200);
+    assert.ok(before.data.content.title);
 
-    const before = {
-      requests: env.db.prepare('SELECT COUNT(*) AS c FROM ad_requests').get().c,
-      deliveries: env.db.prepare('SELECT COUNT(*) AS c FROM ad_deliveries').get().c,
-      frequency: env.db.prepare('SELECT COUNT(*) AS c FROM campaign_frequency').get().c,
-      behaviors: env.db.prepare('SELECT COUNT(*) AS c FROM behavior_events').get().c,
-      contributions: env.db.prepare('SELECT COUNT(*) AS c FROM interest_contributions').get().c,
-      campaigns: env.db.prepare('SELECT SUM(spent_cents) AS s, SUM(reserved_cents) AS r FROM campaigns').get(),
-    };
+    await new Promise((resolve) => {
+      env.adsServer.close(resolve);
+      env.adsServer.closeAllConnections?.();
+    });
 
-    const preview = await env.call('/api/admin/preview', {
-      token: admin,
-      method: 'POST',
+    const after = await env.call('bilili', '/api/content/bili_tech_1', { token: guest });
+    assert.equal(after.status, 200, '广告服务停止后正文仍可访问');
+    assert.ok(after.data.content.body.length > 0);
+    const decide = await env.call('bilili', '/api/ads/decide', {
+      method: 'POST', token: guest,
+      body: { slotId: 'bilili_feed', contentId: 'bili_tech_1', requestId: 'req-ads-down-0001' },
+    });
+    assert.equal(decide.status, 200);
+    assert.equal(decide.data.filled, false);
+    assert.equal(decide.data.degraded, true);
+    assert.ok(decide.data.fallback, '降级时返回站内自有推荐');
+
+    // 广告服务不可用时，商家仍可把商品保存到本地库；仅同步状态标为 failed。
+    const merchant = await env.loginMerchant();
+    const created = await env.call('taobaobao', '/api/merchant/products', {
+      method: 'POST', token: merchant,
       body: {
-        userId: lin.id,
-        siteId: 'zhoubao',
-        slotId: slot.id,
-        contentId: techArticle.id,
-        excludeSites: [],
+        name: '断网时新增的商品', category: '测试', topicId: 'tech',
+        description: '广告服务不可用时仍保存本地。', priceCents: 100, imageUrl: '', status: 'active',
       },
     });
-    assert.equal(preview.status, 200, JSON.stringify(preview.data));
-    assert.equal(preview.data.winner.campaignName, '每天十分钟读懂财经');
-    assert.equal(preview.data.winner.score.total, 41);
-    assert.equal(preview.data.resultType, 'PAID');
-    const financeCandidate = preview.data.candidates.find((item) => item.topicId === 'finance' && item.eligible);
-    assert.equal(financeCandidate.score.interest, 0.6);
-    assert.equal(financeCandidate.score.interestPoints, 36);
-    assert.equal(financeCandidate.score.pageMatchPoints, 0);
-    assert.equal(financeCandidate.score.priorityPoints, 5);
-    assert.equal(preview.data.profile.baseline.topics.find((topic) => topic.id === 'finance').raw, 6);
-
-    const excluded = await env.call('/api/admin/preview', {
-      token: admin,
-      method: 'POST',
-      body: {
-        userId: lin.id,
-        siteId: 'zhoubao',
-        slotId: slot.id,
-        contentId: techArticle.id,
-        excludeSites: ['shiyue'],
-      },
-    });
-    assert.equal(excluded.status, 200);
-    assert.equal(excluded.data.winner.campaignName, '零基础编程试听课');
-    assert.equal(excluded.data.winner.score.total, 35);
-    assert.equal(excluded.data.resultType, 'PAID');
-    const excludedFinance = excluded.data.candidates.find((item) => item.campaignName === '每天十分钟读懂财经');
-    assert.equal(excludedFinance.eligible, false);
-    assert.ok(excludedFinance.blockingReasons.some((reason) => reason.includes('排除')));
-    assert.equal(excludedFinance.score.interest, 0);
-    assert.equal(excludedFinance.score.baselineInterest, 0.6);
-
-    // Preview of another reader on the same page shows page-only tech plan.
-    const zhou = options.data.users.find((user) => user.username === 'xiaozhou');
-    const samePage = await env.call('/api/admin/preview', {
-      token: admin,
-      method: 'POST',
-      body: {
-        userId: zhou.id,
-        siteId: 'zhoubao',
-        slotId: slot.id,
-        contentId: techArticle.id,
-        excludeSites: [],
-      },
-    });
-    assert.equal(samePage.data.winner.campaignName, '零基础编程试听课');
-    assert.equal(samePage.data.winner.score.total, 60 * (3 / 7) + 35);
-
-    const blank = options.data.users.find((user) => user.username === 'xiaobai');
-    const noSignal = await env.call('/api/admin/preview', {
-      token: admin,
-      method: 'POST',
-      body: {
-        userId: blank.id,
-        siteId: 'zhoubao',
-        slotId: slot.id,
-        contentId: techArticle.id,
-        excludeSites: [],
-      },
-    });
-    assert.equal(noSignal.data.winner.campaignName, '零基础编程试听课');
-    assert.equal(noSignal.data.winner.score.total, 35);
-
-    const after = {
-      requests: env.db.prepare('SELECT COUNT(*) AS c FROM ad_requests').get().c,
-      deliveries: env.db.prepare('SELECT COUNT(*) AS c FROM ad_deliveries').get().c,
-      frequency: env.db.prepare('SELECT COUNT(*) AS c FROM campaign_frequency').get().c,
-      behaviors: env.db.prepare('SELECT COUNT(*) AS c FROM behavior_events').get().c,
-      contributions: env.db.prepare('SELECT COUNT(*) AS c FROM interest_contributions').get().c,
-      campaigns: env.db.prepare('SELECT SUM(spent_cents) AS s, SUM(reserved_cents) AS r FROM campaigns').get(),
-    };
-    assert.deepEqual(after, before);
+    assert.equal(created.status, 200);
+    assert.equal(created.data.synced, false);
+    assert.equal(created.data.product.syncStatus, 'failed');
+    const row = env.sites.taobaobao.db
+      .prepare('SELECT * FROM products WHERE product_id = ?')
+      .get(created.data.product.productId);
+    assert.equal(row.name, '断网时新增的商品');
+    assert.equal(row.sync_status, 'failed');
   } finally {
     await env.close();
   }
-});
-
-test('角色范围：广告主只看自己的报表，站长只看本站，读者不能登录管理后台', async () => {
-  const env = await createTestEnvironment();
-  try {
-    const advertiser = await env.login('admin', 'advertiser_tech');
-    const publisher = await env.login('admin', 'publisher_zhoubao');
-    const readerLogin = await env.call('/api/auth/login', {
-      method: 'POST',
-      body: { site: 'admin', email: 'xiaolin@zhitou.test', password: 'demo123' },
-    });
-    assert.equal(readerLogin.status, 403);
-
-    // Generate one impression for a tech ad.
-    const reader = await env.login('zhoubao', 'xiaobai');
-    const content = await env.contentList('zhoubao');
-    const techArticle = content.find((item) => item.topicId === 'tech');
-    const decision = await env.call('/api/ads/decide', {
-      token: reader,
-      method: 'POST',
-      body: { slotId: 'zhoubao_feed', contentId: techArticle.id, requestId: rid('scope') },
-    });
-    await env.call('/api/ads/impressions', {
-      token: reader,
-      method: 'POST',
-      body: { deliveryToken: decision.data.ad.deliveryToken },
-    });
-
-    const advertiserReport = await env.call('/api/reports?groupBy=campaign', { token: advertiser });
-    assert.equal(advertiserReport.status, 200);
-    assert.ok(advertiserReport.data.rows.every((row) => row.campaignName === '零基础编程试听课'));
-    assert.equal(advertiserReport.data.totals.impressions, 1);
-
-    const publisherReport = await env.call('/api/reports?groupBy=site', { token: publisher });
-    assert.equal(publisherReport.status, 200);
-    assert.deepEqual(publisherReport.data.rows.map((row) => row.siteId), ['zhoubao']);
-    assert.equal(publisherReport.data.totals.impressions, 1);
-
-    const publisherUnauthorized = await env.call('/api/reports?siteId=shiyue', { token: publisher });
-    assert.equal(publisherUnauthorized.status, 403);
-    const advertiserUnauthorizedCampaign = await env.call('/api/campaigns/1', { token: advertiser });
-    assert.equal(advertiserUnauthorizedCampaign.status, 403);
-    const publisherDecisions = await env.call('/api/admin/decisions', { token: publisher });
-    assert.equal(publisherDecisions.status, 403);
-    const advertiserDecisions = await env.call('/api/admin/decisions', { token: advertiser });
-    assert.equal(advertiserDecisions.status, 403);
-    const adminDecisions = await env.call('/api/admin/decisions', {
-      token: await env.login('admin', 'admin'),
-    });
-    assert.equal(adminDecisions.status, 200);
-  } finally {
-    await env.close();
-  }
-});
-
-test('固定时钟：测试种子仍依赖当前北京时间日期', () => {
-  assert.equal(TEST_NOW.toISOString(), '2026-12-16T17:30:00.000Z');
 });
