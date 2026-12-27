@@ -160,7 +160,7 @@ const cards = computed<KpiCard[]>(() => {
     {
       label: '本站有效曝光',
       value: formatNumber(num('todayImpressions')),
-      sub: '每 1,000 次有效曝光对应 ¥20 CPM',
+      sub: '曝光 ¥0.02 / 首次点击 ¥0.20，双计费',
       icon: 'eye',
       tone: 'indigo',
     },

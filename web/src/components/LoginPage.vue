@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { ContentSite } from '../lib/format';
-import { DEMO_READERS, SITE_CONFIG } from '../lib/siteConfig';
+import { DEMO_MERCHANT, DEMO_READERS, SITE_CONFIG, siteHomeUrl, adsUrl } from '../lib/siteConfig';
 import { authStore, login, logout } from '../lib/auth';
 import { errorMessage } from '../lib/api';
 import { toast } from '../lib/toast';
@@ -23,32 +23,33 @@ const switching = ref(false);
 const error = ref('');
 
 const COPY: Record<ContentSite, { eyebrow: string; titleHtml: string; lead: string; points: string[] }> = {
-  shiyue: {
-    eyebrow: '拾页 · BOOKS & IDEAS',
-    titleHtml: '把一本书翻到最后，<br />也让下一站的推荐<br /><em>更懂你。</em>',
-    lead: '用同一个联盟邮箱登录，你在拾页的试读与收藏，会成为昼报、声屿理解你的线索。各站保留独立会话，你可以随时在偏好设置中关闭或清除。',
-    points: ['有效试读 20 秒 +1 · 收藏 +4', '行为按 7 天半衰期衰减，只取近 30 天', '广告曝光与点击不写入兴趣画像'],
+  taobaobao: {
+    eyebrow: '淘宝宝 · E-COMMERCE MEMBER',
+    titleHtml: '在淘宝宝逛商品，<br />让另一站的广告<br /><em>更懂所需。</em>',
+    lead: '同一邮箱登录淘宝宝、bilili 与 微博博，广告平台会把三个本地账号映射到同一个全局 uid。商品兴趣只来自你在淘宝宝浏览过的商品。',
+    points: ['打开商品详情页 +2 主题兴趣', '同一用户、同一商品、同一业务日只计一次', '商家操作员使用淘宝宝本地账号，不是广告平台后台账号'],
   },
-  zhoubao: {
-    eyebrow: '昼报 · ZHOUBAO DAILY',
-    titleHtml: '一个账号，读完一天，<br />也<em>读懂自己。</em>',
-    lead: '在昼报读完的每一篇文章、收藏的每一个故事，都会与拾页、声屿共享同一位用户画像。跨站个性化由你决定开启；关闭后，广告立即只按当前页面主题匹配。',
-    points: ['读完新闻额外 +2', '每篇新闻每天只计入一次', '同一邮箱，三站登录会话相互独立'],
+  bilili: {
+    eyebrow: 'bilili · VIDEO MEMBER',
+    titleHtml: '刷到有趣的视频，<br />也看见<em>相关的商品。</em>',
+    lead: '在淘宝宝看过什么商品，之后访问 bilili 时，视频信息流与播放页的广告位就会优先展示相关商品广告。',
+    points: ['商品兴趣按 7 天半衰期衰减，只取近 30 天', '广告曝光与点击计费，但不写入兴趣画像', '可随时关闭个性化或清空商品兴趣历史'],
   },
-  shengyu: {
-    eyebrow: '声屿 · SHENGYU PODCAST',
-    titleHtml: '让声音带着偏好，<br />抵达<em>另一座岛。</em>',
-    lead: '当你在声屿听完半集播客，拾页和昼报的推荐也会发生变化。共享的是账号确认后的兴趣画像，不是一个浏览器里的第三方 Cookie。',
-    points: ['播客实际播放达到 50% +3', '进度条拖动不会增加播放时长', '可随时关闭个性化或清空全部历史偏好'],
+  weibobo: {
+    eyebrow: '微博博 · POST MEMBER',
+    titleHtml: '此刻发生值得一刷，<br />广告也<em>刚刚好。</em>',
+    lead: '在微博博阅读图文、浏览信息流，广告只按你在淘宝宝的商品浏览兴趣来推荐；关闭个性化后仅匹配当前页面主题。',
+    points: ['同一邮箱，三个会员站同属一个全局 uid', '每站保留独立会话与本地账号', '广告位由媒体会员维护，素材须经平台审核'],
   },
 };
-const contentSites: ContentSite[] = ['shiyue', 'zhoubao', 'shengyu'];
+const contentSites: ContentSite[] = ['taobaobao', 'bilili', 'weibobo'];
+const accounts = computed(() => site.value === 'taobaobao' ? [...DEMO_READERS, DEMO_MERCHANT] : DEMO_READERS);
 
 const copy = computed(() => COPY[site.value]);
 
-function fillDemo(account: (typeof DEMO_READERS)[number]): void {
+function fillDemo(account: { email: string; password?: string }): void {
   email.value = account.email;
-  password.value = 'demo123';
+  password.value = account.password || 'demo123';
   error.value = '';
 }
 
@@ -64,7 +65,10 @@ async function submit(): Promise<void> {
     await login(site.value, email.value.trim(), password.value);
     toast(`欢迎回来，${user.value?.displayName || email.value.trim()}`, 'success');
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '';
-    const safe = redirect.startsWith(`/${site.value}`) && !redirect.startsWith('//') ? redirect : config.value.homePath;
+    const safe =
+      redirect.startsWith('/') && !redirect.startsWith('//') && !redirect.startsWith('/login')
+        ? redirect
+        : config.value.homePath;
     await router.replace(safe);
   } catch (err) {
     error.value = errorMessage(err);
@@ -97,7 +101,7 @@ function continueAsGuest(): void {
     <section class="login-hero">
       <div class="hero-top">
         <RouterLink :to="config.homePath" class="hero-brand">
-          <span class="hero-seal">{{ site === 'zhoubao' ? '报' : site === 'shengyu' ? '声' : '拾' }}</span>
+          <span class="hero-seal">{{ config.name.slice(0, 1) }}</span>
           <span>
             <strong>{{ config.name }}</strong>
             <small>{{ config.fullName }}</small>
@@ -133,7 +137,7 @@ function continueAsGuest(): void {
           <p class="login-desc">
             {{ user.email }}
           </p>
-          <div class="logged-status">
+          <div v-if="user.role === 'reader'" class="logged-status">
             <span class="status-dot" :class="{ on: user.personalizationEnabled }" />
             跨站个性化{{ user.personalizationEnabled ? '已开启' : '未开启' }}
           </div>
@@ -191,7 +195,7 @@ function continueAsGuest(): void {
             </div>
             <div class="demo-accounts">
               <button
-                v-for="account in DEMO_READERS"
+                v-for="account in accounts"
                 :key="account.email"
                 type="button"
                 class="demo-account"
@@ -205,7 +209,7 @@ function continueAsGuest(): void {
                 </span>
               </button>
             </div>
-            <p class="demo-tip">点击账号即可带入同一联盟邮箱，三个站点使用同一个邮箱登录。演示数据已为小林、小周预置了不同的有效行为。</p>
+            <p class="demo-tip">{{ site === 'taobaobao' ? '读者账号和商家操作员都在这里；读者用于商品浏览与跨站广告演示，商家用于商品管理与提交广告。' : '点击账号即可带入演示邮箱；同一个邮箱在淘宝宝、bilili、微博博分别登录后映射到同一个全局 uid。' }}</p>
           </div>
 
           <button type="button" class="guest-link" @click="continueAsGuest">
@@ -215,15 +219,15 @@ function continueAsGuest(): void {
 
         <div class="account-switch">
           <span>联盟站点</span>
-          <RouterLink
+          <a
             v-for="item in contentSites"
             :key="item"
-            :to="SITE_CONFIG[item].homePath"
+            :href="item === site ? '/' : siteHomeUrl(item)"
             :class="{ current: item === site }"
           >
             {{ SITE_CONFIG[item].name }}
-          </RouterLink>
-          <RouterLink to="/admin/login">管理后台</RouterLink>
+          </a>
+          <a :href="adsUrl('/admin/login')">管理后台</a>
         </div>
       </div>
     </section>
@@ -640,7 +644,7 @@ function continueAsGuest(): void {
 }
 
 /* distinct login heroes */
-.login-zhoubao .login-hero {
+.login-weibobo .login-hero {
   background: #181716;
   color: #f6f0e7;
   --ink: #f6f0e7;
@@ -653,7 +657,7 @@ function continueAsGuest(): void {
   --button-ink: #fff7ef;
 }
 
-.login-zhoubao .login-hero::after {
+.login-weibobo .login-hero::after {
   content: "";
   position: absolute;
   top: 0;
@@ -664,7 +668,7 @@ function continueAsGuest(): void {
   opacity: 0.8;
 }
 
-.login-shengyu .login-hero {
+.login-bilili .login-hero {
   background:
     radial-gradient(circle at 80% 12%, rgba(79, 209, 197, 0.22), transparent 42%),
     linear-gradient(150deg, #102b30, #07171a 70%);
@@ -673,7 +677,7 @@ function continueAsGuest(): void {
   --muted: #8ba8a4;
 }
 
-.login-shengyu .login-hero .hero-watermark {
+.login-bilili .login-hero .hero-watermark {
   opacity: 0.11;
 }
 

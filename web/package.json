@@ -4,9 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 5173",
-    "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 4173"
+    "dev": "npm run dev:ads",
+    "dev:ads": "vite --config vite.ads.config.ts",
+    "dev:taobaobao": "vite --config vite.site.config.ts --mode taobaobao",
+    "dev:bilili": "vite --config vite.site.config.ts --mode bilili",
+    "dev:weibobo": "vite --config vite.site.config.ts --mode weibobo",
+    "build": "npm run build:ads && npm run build:taobaobao && npm run build:bilili && npm run build:weibobo",
+    "build:ads": "vite build --config vite.ads.config.ts",
+    "build:taobaobao": "vite build --config vite.site.config.ts --mode taobaobao",
+    "build:bilili": "vite build --config vite.site.config.ts --mode bilili",
+    "build:weibobo": "vite build --config vite.site.config.ts --mode weibobo"
   },
   "dependencies": {
     "vue": "^3.5.13",

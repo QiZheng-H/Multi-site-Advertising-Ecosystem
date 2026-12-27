@@ -5,6 +5,7 @@ import type { Role } from '../types';
 import { authStore, logout } from '../lib/auth';
 import { toast } from '../lib/toast';
 import AdminIcon from '../components/AdminIcon.vue';
+import { SITE_ORIGINS } from '../lib/siteConfig';
 
 const route = useRoute();
 const router = useRouter();
@@ -42,7 +43,8 @@ const navSections: { title: string; items: NavItem[] }[] = [
   {
     title: '运营',
     items: [
-      { to: '/admin/sites', label: '站点与广告位', icon: 'sites', roles: ['admin', 'publisher'] },
+      { to: '/admin/sites', label: '会员与广告位', icon: 'sites', roles: ['admin', 'publisher'] },
+      { to: '/admin/interest', label: '用户兴趣档案', icon: 'lab', roles: ['admin'] },
       { to: '/admin/reports', label: '数据报表', icon: 'reports', roles: ['admin', 'advertiser', 'publisher'] },
       { to: '/admin/decisions', label: '决策记录', icon: 'decisions', roles: ['admin'] },
     ],
@@ -60,9 +62,9 @@ const sections = computed(() =>
 
 const initial = computed(() => (user.value?.displayName || '知').slice(0, 1));
 const contentSites = [
-  { id: 'shiyue', name: '拾页', path: '/shiyue' },
-  { id: 'zhoubao', name: '昼报', path: '/zhoubao' },
-  { id: 'shengyu', name: '声屿', path: '/shengyu' },
+  { id: 'taobaobao', name: '淘宝宝', path: `${SITE_ORIGINS.taobaobao}/` },
+  { id: 'weibobo', name: '微博博', path: `${SITE_ORIGINS.weibobo}/` },
+  { id: 'bilili', name: 'bilili', path: `${SITE_ORIGINS.bilili}/` },
 ];
 
 watch(
@@ -133,7 +135,7 @@ async function signOut(): Promise<void> {
 
       <div class="sidebar-bottom">
         <div class="sidebar-sites">
-          <span class="sites-title">内容站入口</span>
+          <span class="sites-title">会员站入口</span>
           <div class="site-links">
             <a
               v-for="site in contentSites"

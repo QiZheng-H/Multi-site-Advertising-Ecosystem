@@ -9,3 +9,11 @@ data/*.db
 .tmp/
 /screenshots/
 .gh-auth.*
+.env
+.env.*
+!.env.example
+!deploy/*.env.example
+apps/*/web/dist/
+
+# 云服务器 SSH 私钥（绝不要提交）
+*.pem

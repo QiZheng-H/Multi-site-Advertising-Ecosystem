@@ -194,7 +194,7 @@ function openLanding(url: string): void {
               </div>
               <div class="review-creative-copy">
                 <div class="review-creative-tags">
-                  <span class="chip chip-site" :class="`chip-site-${creative.siteId === 'shiyue' ? 'sh' : creative.siteId === 'zhoubao' ? 'zb' : 'sg'}`">
+                  <span class="chip chip-site" :class="`chip-site-${creative.siteId === 'taobaobao' ? 'sh' : creative.siteId === 'weibobo' ? 'zb' : 'sg'}`">
                     {{ creative.siteName }}
                   </span>
                   <span class="chip">{{ creative.slotName }}</span>

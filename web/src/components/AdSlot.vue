@@ -28,6 +28,7 @@ const menuOpen = ref(false);
 const reasonsOpen = ref(false);
 const feedbackBusy = ref(false);
 const impressionNow = ref(false);
+const clickBusy = ref(false);
 
 const sentinelRef = ref<HTMLElement | null>(null);
 const adCardRef = ref<HTMLElement | null>(null);
@@ -86,6 +87,22 @@ function scheduleImpression(): void {
     }
     void confirmImpression();
   }, 1000);
+}
+
+async function handleAdClick(event: MouseEvent): Promise<void> {
+  event.preventDefault();
+  if (clickBusy.value || !ad.value?.deliveryToken) return;
+  clickBusy.value = true;
+  try {
+    const result = await apiPost<{ landingUrl: string }>(props.site, '/api/ads/clicks', {
+      deliveryToken: ad.value.deliveryToken,
+    });
+    if (result?.landingUrl) window.location.href = result.landingUrl;
+  } catch (err) {
+    toast(errorMessage(err), 'error');
+  } finally {
+    clickBusy.value = false;
+  }
 }
 
 function onVisibilityChange(): void {
@@ -274,7 +291,7 @@ const fallbackLink = computed(() => {
 });
 
 const contentImage = computed(() => ad.value?.imageUrl || '');
-const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '推广' : props.site === 'shengyu' ? '赞助' : '广告'));
+const siteLabel = computed(() => ad.value?.label || (props.site === 'bilili' ? '推广' : '广告'));
 </script>
 
 <template>
@@ -307,10 +324,10 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
         v-if="contentImage"
         class="ad-media"
         :href="ad.clickUrl"
-        target="_blank"
-        rel="noopener sponsored"
+        rel="sponsored"
         tabindex="-1"
         aria-hidden="true"
+        @click="handleAdClick"
       >
         <img :src="contentImage" alt="" loading="lazy" />
       </a>
@@ -343,7 +360,7 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
             </Transition>
           </div>
         </div>
-        <a class="ad-main" :href="ad.clickUrl" target="_blank" rel="noopener sponsored" data-ad-action="click">
+        <a class="ad-main" :href="ad.clickUrl" rel="sponsored" data-ad-action="click" @click="handleAdClick">
           <h3 class="ad-title">{{ ad.title }}</h3>
           <p class="ad-body">{{ ad.body }}</p>
           <span class="ad-cta">
@@ -504,14 +521,14 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
   box-shadow: 0 22px 42px -34px rgba(20, 20, 18, 0.45);
 }
 
-.ad-card--shiyue {
+.ad-card--taobaobao {
   border-radius: 6px 18px 18px 6px;
   background: var(--surface);
   border-color: var(--line-strong);
   box-shadow: inset 8px 0 0 var(--accent-soft), var(--shadow);
 }
 
-.ad-card--shiyue::before {
+.ad-card--taobaobao::before {
   content: "";
   position: absolute;
   top: 0;
@@ -522,7 +539,7 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
   background: var(--accent);
 }
 
-.ad-card--zhoubao {
+.ad-card--weibobo {
   border-right: 0;
   border-left: 0;
   border-radius: 0;
@@ -530,7 +547,7 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
   box-shadow: none;
 }
 
-.ad-card--zhoubao::before {
+.ad-card--weibobo::before {
   content: "";
   position: absolute;
   top: -1px;
@@ -540,7 +557,7 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
   background: var(--accent);
 }
 
-.ad-card--shengyu {
+.ad-card--bilili {
   border-color: rgba(79, 209, 197, 0.27);
   background:
     radial-gradient(circle at 92% 8%, rgba(79, 209, 197, 0.14), transparent 36%),
@@ -574,7 +591,7 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
   transform: scale(1.025);
 }
 
-.ad-card--zhoubao .ad-media {
+.ad-card--weibobo .ad-media {
   border-radius: 0;
 }
 
@@ -605,12 +622,12 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
   letter-spacing: 0.08em;
 }
 
-.ad-card--zhoubao .ad-label {
+.ad-card--weibobo .ad-label {
   background: var(--accent);
   color: var(--button-ink);
 }
 
-.ad-card--shengyu .ad-label {
+.ad-card--bilili .ad-label {
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -750,7 +767,7 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
   color: var(--accent-2);
 }
 
-.ad-card--shengyu .ad-visible-mark {
+.ad-card--bilili .ad-visible-mark {
   color: var(--accent);
 }
 
@@ -1018,7 +1035,7 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
     min-height: 190px;
   }
 
-  .ad-card--zhoubao .ad-media {
+  .ad-card--weibobo .ad-media {
     order: 2;
     border-radius: 0;
   }
@@ -1027,7 +1044,7 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'shiyue' ? '
     padding: 17px 18px 14px;
   }
 
-  .ad-card--zhoubao .ad-media {
+  .ad-card--weibobo .ad-media {
     order: 2;
   }
 

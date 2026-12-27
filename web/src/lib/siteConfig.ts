@@ -1,8 +1,29 @@
-import type { ContentSite, Context, ContentType } from './format';
+import type { ContentSite, Context } from './format';
 import type { ContentSummary, SiteInfo, Topic } from '../types';
 
-export const CONTENT_SITES: ContentSite[] = ['shiyue', 'zhoubao', 'shengyu'];
-export const ALL_CONTEXTS: Context[] = ['shiyue', 'zhoubao', 'shengyu', 'admin'];
+export const CONTENT_SITES: ContentSite[] = ['taobaobao', 'bilili', 'weibobo'];
+export const ALL_CONTEXTS: Context[] = ['taobaobao', 'bilili', 'weibobo', 'admin'];
+
+function trimOrigin(value: string): string {
+  return value.replace(/\/+$/, '');
+}
+
+/** Production builds inject the four public origins; local defaults match ports 3000–3003. */
+export const SITE_ORIGINS: Record<ContentSite, string> = {
+  taobaobao: trimOrigin(import.meta.env.VITE_TAOBAOBAO_ORIGIN || 'http://127.0.0.1:3001'),
+  bilili: trimOrigin(import.meta.env.VITE_BILILI_ORIGIN || 'http://127.0.0.1:3002'),
+  weibobo: trimOrigin(import.meta.env.VITE_WEIBOBO_ORIGIN || 'http://127.0.0.1:3003'),
+};
+
+export const ADS_ORIGIN = trimOrigin(import.meta.env.VITE_ADS_ORIGIN || 'http://127.0.0.1:3000');
+
+export function siteHomeUrl(site: ContentSite): string {
+  return `${SITE_ORIGINS[site]}/`;
+}
+
+export function adsUrl(path = '/'): string {
+  return `${ADS_ORIGIN}${path.startsWith('/') ? path : `/${path}`}`;
+}
 
 export interface SiteThemeConfig {
   id: ContentSite;
@@ -16,59 +37,59 @@ export interface SiteThemeConfig {
   contentLabel: string;
   libraryLabel: string;
   readerNoun: string;
-  contentRoute: (content: Pick<ContentSummary, 'id' | 'type'>) => string;
+  contentRoute: (content: Pick<ContentSummary, 'id'>) => string;
   topicRoute: (topicId: string) => string;
   memberRoute: string;
 }
 
 export const SITE_CONFIG: Record<ContentSite, SiteThemeConfig> = {
-  shiyue: {
-    id: 'shiyue',
-    name: '拾页',
-    fullName: '拾页 · 图书',
-    tagline: '把一本好书，翻到下一章',
-    navLabel: '主题书架',
-    themeClass: 'theme-shiyue',
-    loginPath: '/shiyue/login',
-    homePath: '/shiyue',
-    contentLabel: '图书',
-    libraryLabel: '我的书架',
-    readerNoun: '读者',
-    contentRoute: (content) => `/shiyue/book/${content.id}`,
-    topicRoute: (topicId) => `/shiyue/topic/${topicId}`,
-    memberRoute: '/shiyue',
+  taobaobao: {
+    id: 'taobaobao',
+    name: '淘宝宝',
+    fullName: '淘宝宝 · 电商',
+    tagline: '把喜欢的商品，带进生活',
+    navLabel: '商品主题',
+    themeClass: 'theme-taobaobao',
+    loginPath: '/login',
+    homePath: '/',
+    contentLabel: '商品',
+    libraryLabel: '商家后台',
+    readerNoun: '会员',
+    contentRoute: (content) => `/products/${content.id}`,
+    topicRoute: (topicId) => `/topic/${topicId}`,
+    memberRoute: '/merchant',
   },
-  zhoubao: {
-    id: 'zhoubao',
-    name: '昼报',
-    fullName: '昼报 · 新闻',
-    tagline: '白天发生的，值得被认真读完',
-    navLabel: '新闻频道',
-    themeClass: 'theme-zhoubao',
-    loginPath: '/zhoubao/login',
-    homePath: '/zhoubao',
-    contentLabel: '文章',
+  bilili: {
+    id: 'bilili',
+    name: 'bilili',
+    fullName: 'bilili · 视频',
+    tagline: '刷到有趣，也看见所需',
+    navLabel: '视频分类',
+    themeClass: 'theme-bilili',
+    loginPath: '/login',
+    homePath: '/',
+    contentLabel: '视频',
+    libraryLabel: '我的观看',
+    readerNoun: '观众',
+    contentRoute: (content) => `/video/${content.id}`,
+    topicRoute: (topicId) => `/topic/${topicId}`,
+    memberRoute: '/',
+  },
+  weibobo: {
+    id: 'weibobo',
+    name: '微博博',
+    fullName: '微博博 · 图文',
+    tagline: '此刻发生，值得一刷',
+    navLabel: '图文频道',
+    themeClass: 'theme-weibobo',
+    loginPath: '/login',
+    homePath: '/',
+    contentLabel: '图文',
     libraryLabel: '我的收藏',
     readerNoun: '读者',
-    contentRoute: (content) => `/zhoubao/article/${content.id}`,
-    topicRoute: (topicId) => `/zhoubao/channel/${topicId}`,
-    memberRoute: '/shiyue',
-  },
-  shengyu: {
-    id: 'shengyu',
-    name: '声屿',
-    fullName: '声屿 · 播客',
-    tagline: '让声音，带你抵达另一座岛',
-    navLabel: '节目分类',
-    themeClass: 'theme-shengyu',
-    loginPath: '/shengyu/login',
-    homePath: '/shengyu',
-    contentLabel: '单集',
-    libraryLabel: '我的收听',
-    readerNoun: '听众',
-    contentRoute: (content) => `/shengyu/episode/${content.id}`,
-    topicRoute: (topicId) => `/shengyu/topic/${topicId}`,
-    memberRoute: '/shiyue',
+    contentRoute: (content) => `/post/${content.id}`,
+    topicRoute: (topicId) => `/topic/${topicId}`,
+    memberRoute: '/',
   },
 };
 
@@ -94,9 +115,10 @@ export const TOPIC_ORDER = ['finance', 'tech', 'travel', 'culture', 'sports', 'f
 
 export const ROLE_LABELS: Record<string, string> = {
   reader: '读者',
-  advertiser: '广告主',
-  publisher: '媒体站长',
-  admin: '平台管理员',
+  merchant: '商家操作员',
+  advertiser: '广告投放商',
+  publisher: '广告位提供者',
+  admin: '系统管理员',
 };
 
 export const EFFECTIVE_STATUS_LABELS: Record<string, string> = {
@@ -129,29 +151,33 @@ export function siteTypeLabel(siteId: string): string {
   return SITE_CONFIG[siteId as ContentSite]?.contentLabel || '内容';
 }
 
-/** Reader accounts shown in the content-site login hint panel. */
+/** Reader accounts shown in the member-site login hint panel. */
 export const DEMO_READERS = [
-  { username: 'xiaolin', email: 'xiaolin@zhitou.test', displayName: '小林', description: '读过两本财经书并收藏一本' },
-  { username: 'xiaozhou', email: 'xiaozhou@zhitou.test', displayName: '小周', description: '听完了一期科技播客' },
-  { username: 'xiaobai', email: 'xiaobai@zhitou.test', displayName: '空白账号', description: '已授权，但还没有行为' },
+  { username: 'xiaolin', email: 'xiaolin@zhitou.test', displayName: '小林', description: '演示跨站读者：同一邮箱映射同一 uid' },
+  { username: 'xiaozhou', email: 'xiaozhou@zhitou.test', displayName: '小周', description: '可用来对比另一位会员' },
+  { username: 'xiaobai', email: 'xiaobai@zhitou.test', displayName: '小白', description: '尚未浏览商品，广告走页面主题兜底' },
 ];
 
+export const DEMO_MERCHANT = {
+  username: 'merchant',
+  email: 'merchant@taobaobao.test',
+  displayName: '淘宝宝商家',
+  description: '淘宝宝本地商家操作员（不是广告平台后台账号）',
+};
+
 export const DEMO_BACKOFFICE = [
-  { username: 'admin', email: 'admin@zhitou.test', password: 'admin123', role: 'admin', label: '平台管理员', note: '审核、实验室、决策日志与全局报表' },
-  { username: 'advertiser_finance', email: 'advertiser_finance@zhitou.test', password: 'demo123', role: 'advertiser', label: '广告主 · 财经周刊', note: '每天十分钟读懂财经' },
-  { username: 'advertiser_tech', email: 'advertiser_tech@zhitou.test', password: 'demo123', role: 'advertiser', label: '广告主 · 码上学院', note: '零基础编程试听课' },
-  { username: 'publisher_shiyue', email: 'publisher_shiyue@zhitou.test', password: 'demo123', role: 'publisher', label: '站长 · 拾页', note: '本站广告位与报表' },
-  { username: 'publisher_zhoubao', email: 'publisher_zhoubao@zhitou.test', password: 'demo123', role: 'publisher', label: '站长 · 昼报', note: '本站广告位与报表' },
-  { username: 'publisher_shengyu', email: 'publisher_shengyu@zhitou.test', password: 'demo123', role: 'publisher', label: '站长 · 声屿', note: '本站广告位与报表' },
+  { username: 'admin', email: 'admin@zhitou.test', password: 'admin123', role: 'admin', label: '系统管理员', note: '会员、审核、兴趣档案、全局报表' },
+  { username: 'advertiser', email: 'advertiser@zhitou.test', password: 'demo123', role: 'advertiser', label: '广告投放商 · 淘宝宝', note: '管理淘宝宝会员名下的商品广告' },
+  { username: 'publisher_bilili', email: 'publisher_bilili@zhitou.test', password: 'demo123', role: 'publisher', label: '广告位提供者 · bilili', note: 'bilili 广告位与报表' },
+  { username: 'publisher_weibobo', email: 'publisher_weibobo@zhitou.test', password: 'demo123', role: 'publisher', label: '广告位提供者 · 微博博', note: '微博博 广告位与报表' },
 ];
 
 export function contentKindLabel(type: string): string {
-  return type === 'book' ? '图书' : type === 'article' ? '文章' : type === 'podcast' ? '播客' : '内容';
+  return type === 'video' ? '视频' : type === 'post' ? '图文' : type === 'product' ? '商品' : '内容';
 }
 
-/** Convert a content id into a readable fallback where needed. */
 export function prettyContentType(type: string): string {
-  return type === 'book' ? '试读' : type === 'article' ? '阅读' : '收听';
+  return type === 'video' ? '观看' : type === 'post' ? '阅读' : '查看';
 }
 
-export type { ContentType };
+export type { ContentType } from './format';

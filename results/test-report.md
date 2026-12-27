@@ -1,109 +1,94 @@
-# 验收与压测实测记录
+# 四站广告生态验收与压测记录（v2）
 
-- 执行日期：2026-12-19（Asia/Shanghai）
-- 环境：Apple M3 Pro（11 核）、18 GB RAM、Node v24.15.0、macOS arm64、本机 Chrome（headless）
-- 最终代码状态：`npm run verify` 退出码 0；`npm run loadtest` 两个模式的数据校验均通过
+- 执行日期：2026-12-26（Asia/Shanghai）
+- 环境：Node.js v24.15.0，macOS arm64，本地 Chrome headless
+- 被测版本：四站广告生态 v2（`docs/DEVELOPMENT.md` 定稿）
+- 数据：所有自动化测试使用内存 SQLite / 临时端口，不触碰 `data/`
 
-## 1. 自动化测试与浏览器验收
+## 1. 自动化结果
 
-执行：
-
-```bash
-npm run verify
-```
-
-等价于：
-
-```bash
-npm test
-npm run acceptance
-npm run test:e2e   # 通过 pretest:e2e 自动重新构建前端
-```
-
-| 检查 | 结果 |
+| 命令 | 结果 |
 | --- | --- |
-| `npm test`：推荐纯函数 8 + HTTP 集成 10 + 并发场景 4 | **22 passed / 0 failed**（`node:test`） |
-| `npm run acceptance`：5 段真实 HTTP 业务流 | **5 / 5 通过** |
-| `npm run test:e2e`：8 个浏览器步骤 | **8 / 8 通过**，页面 console error 为 0 |
-| 390px 视口横向溢出 | 4 条代表路由均 ≤ 2px（实际视为无溢出） |
-| 前端构建（Vite 6） | 成功，`web/dist` 已生成 |
+| `npm test` | **31 / 31 通过**：推荐/兴趣纯函数 6、HTTP 集成 18、并发场景 7 |
+| `npm run acceptance` | **7 / 7 项通过** |
+| `npm run test:e2e` | **9 / 9 步通过**（真实 Chrome headless、1440×1000）；0 个页面脚本错误 |
+| `npm run loadtest`（400 决策 / 并发 40） | **0 错误**，预算超支 0、重复账本 0、`reconcile.consistent=true` |
 
-`npm test` 重点结果：
+`npm run verify` 依次执行 test、acceptance、e2e、loadtest。
 
-- 同一邮箱 `xiaolin@zhitou.test` 在拾页、昼报、声屿登录都返回同一个账号编号；邮箱大小写不敏感，重复邮箱被唯一索引拒绝，旧 `username` 字段仍兼容。
-- 小林在昼报科技频道看到财经计划，小周看到科技计划，空白账号只按页面主题看到科技计划。
-- 关闭个性化后下一次请求立即变为页面匹配；清除历史后授权版本 +1，旧事件返回 409。
-- 拾页试读与收藏形成 6 分财经兴趣后，昼报科技频道改推财经；重复收藏不叠加。
-- 新闻 finish 需要先有有效阅读；播客 50% 收听对其他站点可见。
-- 广告主建计划 → 提交 → 管理员通过 → 可投放；暂停/恢复、修改后重新审核均可执行。
-- 点击先于曝光、重复确认、反馈后立即无填充。
-- 投放实验室不写入画像、预算、请求或曝光。
-- 角色范围：广告主只看本组织，站长只看本站，读者不能登录后台。
-- **只剩 2 分预算时 100 个账号并发争抢：恰好 1 个成功预占；重复曝光 100 次只扣一次。**
-- **同一授权用户跨三站并发 50 个请求、每日上限 3 时：恰好 3 次预占；预占过期后账本归零。**
-- 相同 requestId 并发重试只产生一次预占；管理员暂停计划后已发出的预占仍可确认，新请求不再预占。
+## 2. 测试覆盖
 
-E2E 实际步骤：
+### 2.1 推荐/兴趣纯函数（6 项）
 
-1. 三站首页可以独立打开。
-2. 访客在昼报科技频道看到科技推广并完成曝光确认。
-3. 小林用统一邮箱 `xiaolin@zhitou.test` 登录后，同一频道看到财经推广，推荐原因说明拾页来源；点击经过 `/go` 跳转到已审核落地页。
-4. 空白账号用同一个邮箱分别登录拾页和昼报；其有效期试读与收藏改变另一站的广告。
-5. 管理员在投放实验室排除拾页后，结果立即由财经计划切换为科技计划。
-6. 管理员在页面中暂停并恢复计划。
-7. 后台报表、账本对账与决策记录可以回看。
-8. 移动端页面布局没有横向溢出。
+- 30 天窗口 + 7 天半衰期按实际 UTC 时间衰减；窗口外/未来贡献不入分
+- `S_t=max(0, 自动分 + manualWeight)`，人工权重可正可负，`I=S/(4+ΣS)`
+- `I≥0.10` 才进入个性化候选（用候选主题集合判断）
+- `70I + 15近期 + 10priority + 5同商品` 各分项正确
+- 非个性化兜底只看 `10×priority`；同分按当日曝光更少 → campaign id
+- `profileWindowStart` 与 30 天窗口一致
 
-E2E 截图（`results/screenshots/`）：
+### 2.2 HTTP 集成（18 项）
 
-- `shiyue-home.png`、`zhoubao-home.png`、`shengyu-home.png`
-- `zhoubao-channel-guest.png`、`zhoubao-channel-finance.png`、`zhoubao-channel-after-reading.png`
-- `why-this-ad.png`、`landing.png`、`shiyue-book-read.png`
-- `login-content-email.png`、`login-admin-email.png`（统一邮箱登录页）
-- `admin-lab.png`、`admin-lab-excluded.png`、`admin-reports.png`、`admin-decision-drawer.png`
-- `mobile-zhoubao-channel.png`
+- 会员元数据：只有 `taobaobao`(ecommerce)、`bilili`、`weibobo`(media)，四个广告位，12 个商品种子
+- 管理员会员管理：查看类型/关联账号、编辑展示信息、启停
+- 同一邮箱三站同 uid=1；link 幂等；冲突 409；旧 `/api/events`、`/api/favorites/toggle` 404
+- 商品 view → 科技数码贡献 → bilili 不同页面主题（sports）下仍 personalized=true 且商品为云岚降噪耳机
+- 访客/无兴趣用户 non-personalized，只按页面主题，无商品兴趣理由
+- `eventId` 幂等、同用户/商品/业务日第二次 `counted:false`、事件冲突 409，数据库只有一条贡献
+- 媒体阅读不涨兴趣分；`action` 只支持 `view`；请求体 topicId 不被信任
+- 关闭个性化：新浏览 counted=false / PERSONALIZATION_OFF，广告只按页面主题；重新开启恢复；清除历史 consentVersion=2，旧事件 409
+- 管理员兴趣档案：人工权重 +20（旅行）→ 下一次决策切换为旅行；重置回科技；清除历史清零且留 `interest_admin_log`
+- 商家新增商品 → ads 快照 active → 同步状态；下架商品不能创建广告
+- 商家创建计划 DRAFT → submit PENDING_REVIEW → preview 不可投 → admin APPROVE → preview 成为文化主题 winner；修改已通过计划自动重审；驳回必须填原因、驳回后重新提交恢复 PENDING_REVIEW
+- 创建校验：缺 productId、外部 landingUrl、预算 <22、无效 slot、无关 topicId 均被拒绝；主题/落地页由商品推导
+- 双计费：决策预占 2+20；未曝光先点击 409；曝光确认扣 2 保留点击预占；同源 302 首次点击扣 20；重复点击 0；两条账本；报表曝光/点击/花费/分成 15 分；reconcile 一致
+- 未确认曝光过期释放；点击归因超期释放；晚到确认 409 / 晚到点击 410
+- 角色权限：advertiser 仅淘宝宝报表、publisher 仅本媒体、admin 全局；越权 403
+- 停用会员立即拒绝该媒体请求与淘宝宝商品同步；重新启用恢复
+- ads 关闭：媒体正文仍 200，`/api/ads/decide` 返回 `filled:false,degraded:true,fallback`；商家仍能把商品保存到本地库，仅 `syncStatus=failed`
 
-这些截图由本次 E2E 在临时数据库和临时服务上生成，不是人工修改的页面效果图。
+### 2.3 并发场景（7 项）
 
-## 2. API 验收明细
+- 100 并发抢 22 分最后预算：仅 1 个计划预占成功，无超卖，reconcile 一致
+- 同一 deliveryToken 100 并发确认曝光：仅 1 条曝光账本；100 并发首次点击：仅 1 条点击账本
+- 同 requestId 20 并发决策返回同一个 deliveryToken，只 1 条投放
+- 同 eventId 50 并发商品浏览：只 1 条事件、1 条贡献（2 分）
+- 过期预占 30 并发确认：全部 409，无账本，预算归零
+- 点击归因窗口到期释放，重复 releaseExpired 幂等，随后点击 410
+- 预算 21 分计划不满足 2+20 预占，不参与投放
 
-`npm run acceptance` 每段都使用一个新的内存数据库，通过真实 HTTP 路由执行：
+### 2.4 真实浏览器（9 步，scripts/e2e.mjs）
 
-1. **投放实验室只读**：小林在昼报科技频道，财经计划 41 分 > 科技计划 35 分；临时排除拾页后财经计划失去兴趣依据，科技计划以 35 分胜出。预览前后 `ad_requests`、`ad_deliveries`、`reserved_cents`、`behavior_events` 完全一致。
-2. **统一邮箱身份、同页不同人 + 跨站行为 + 关闭/清除**：同一邮箱在三站登录均指向账号 #1；小林→财经，小周→科技，空白→科技；空白账号在拾页试读两本财经书、收藏一本后，昼报改推财经；重复试读/收藏不叠加；关闭个性化后页面匹配重新生效；清除历史后旧授权事件被 409 拦截。
-3. **三站共享频次 + 暂停后的短期预占**：小周在拾页/昼报/声屿各请求一次均命中同一计划；第四次无填充；暂停后，暂停前已发出的预占仍可确认。
-4. **计划生命周期**：草稿 → 待审核 → 通过 → 投放中；暂停/恢复；修改已通过素材后重新进入待审核且 `creative_version = 2`，期间不投放。
-5. **点击先到、曝光后到、反馈与报表对账**：点击记录为待归因，曝光确认后计入有效点击；1 曝光/1 点击/2 分花费/1 分媒体分成；重复曝光返回 `duplicate` 且不扣费；对账一致；反馈后无填充并降级为“推荐阅读”。
+使用真实 Chrome headless、内存四库、临时端口，走完整演示：
 
-输出状态：`验收流程全部通过`。
+1. 三站首页独立打开（淘宝宝商品、bilili 视频、微博博图文）
+2. 同一邮箱 xiaolin 分别在三站登录
+3. 打开云岚降噪耳机详情页 → 自动浏览上报 → 显示「科技数码兴趣 +2」
+4. bilili 运动视频详情页 → 出现云岚降噪耳机广告 → 推荐理由含淘宝宝/科技数码，不含页面主题
+5. 点击同源 `/api/ads/click/:token` → 302/跳转回淘宝宝同一商品详情
+6. 管理员报表与对账：1+ 曝光、1+ 点击、曝光费 2、点击费 20、媒体分成 15、consistent
+7. 兴趣档案可看到 `读者 #3` 的科技数码贡献与人工调整
+8. 淘宝宝商家后台新增商品、同步、推广此商品并提交审核（待审核）
+9. 管理员审核通过后，访客在 bilili 文化主题详情页看到新商品广告
 
-## 3. 压测
+截图：`results/screenshots/e2e-*.png`（8 张）。
 
-执行：
+### 2.5 压测（400 决策 / 并发 40，内存 SQLite）
 
-```bash
-npm run loadtest
-```
+| 指标 | 值 |
+| --- | ---: |
+| 决策请求 | 400 |
+| 成功填充 | 175 |
+| 有效曝光确认 | 120 |
+| 有效点击 | 59 |
+| 错误 | 0 |
+| 账本条目 | 179（120 impression + 59 click） |
+| 账本金额 | 1420 分（曝光 240 + 点击 1180） |
+| 结束时点击预占 | 2320 分（等待归因窗口到期释放，对账已计入 reserved） |
+| 已确认一致 | `reconcile.consistent=true` |
 
-脚本为每个模式创建独立的 SQLite 数据库和独立服务进程，服务端与压测生成器在同一台 Apple M3 Pro 上。压测账号 200 个，三个阶段为 50/200/500 目标决策 RPS、每阶段 10 秒；混合阶段为 200 目标 RPS、8 秒，对约 70% 的付费返回追加曝光确认，并抽样追加点击和有效阅读事件。
+不变量：`noOvercommit=true`、`uniqueImpressionLedger=true`、`uniqueClickLedger=true`、`spentEqualsLedger=true`。原始汇总保存在 `results/loadtest-summary-four-site.json`（课程演示机自检，不代表生产容量）。
 
-| 模式 | 阶段 | 目标 RPS | 时长 | 决策数 | 付费 | 无填充 | 错误 | 实际决策 RPS | P50 | P95 | P99 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 多计划分散 | 决策 | 50 | 10s | 500 | 500 | 0 | 0 | 50 | 5.7 ms | 8.9 ms | 12.1 ms |
-| 多计划分散 | 决策 | 200 | 10s | 2,000 | 2,000 | 0 | 0 | 200 | 4.2 ms | 8.3 ms | 11.6 ms |
-| 多计划分散 | 决策 | 500 | 10s | 5,000 | 5,000 | 0 | 0 | 499 | 4.9 ms | 13.3 ms | 15.5 ms |
-| 多计划分散 | 混合 | 200 | 8s | 1,600 | 1,600 | 0 | 0 | 200 | 3.4 ms | 8.4 ms | 12.3 ms |
-| 单一热门计划 | 决策 | 50 | 10s | 500 | 500 | 0 | 0 | 50 | 5.3 ms | 8.6 ms | 10.1 ms |
-| 单一热门计划 | 决策 | 200 | 10s | 2,000 | 2,000 | 0 | 0 | 200 | 4.1 ms | 8.2 ms | 11.9 ms |
-| 单一热门计划 | 决策 | 500 | 10s | 5,000 | 5,000 | 0 | 0 | 499 | 4.5 ms | 12.1 ms | 13.7 ms |
-| 单一热门计划 | 混合 | 200 | 8s | 1,600 | 1,600 | 0 | 0 | 200 | 3.2 ms | 10.1 ms | 12.7 ms |
+## 3. 结论
 
-- 两个模式、八个阶段合计完成 9,100 + 9,100 个决策请求，决策错误 0。
-- 混合阶段额外发出：多计划 1,474 个 HTTP 请求，单计划 1,411 个 HTTP 请求。
-- 每个模式结束后校验：
-  - 超支计划（`spent + reserved > total_budget`）0 个；
-  - 频次表中 `reserved_count` / `impression_count` 与 `ad_deliveries` 状态不一致的行 0 个；
-  - 预算对账服务返回 `consistent: true`（已花费与流水合计、预占与待确认投放合计分别一致）。
-- 目标为决策接口 P95 < 150 ms、异常率 < 1%、预算超支 0、重复扣费 0；本次实测全部满足。原始输出见 `results/loadtest-results-full.json`，摘要见 `results/loadtest-summary-full.md`。
-
-> 该结果只说明课程演示机在本地 SQLite、单进程、无其他负载的情况下能处理本脚本的负载；不能直接外推为生产容量。压测脚本不是 k6/JMeter 产物，而是为了让本工作区在没有这两个工具的机器上也能一键复现而实现的 Node 压测器。
+`docs/DEVELOPMENT.md` 的验收清单中，站点隔离、会员/角色、商品兴趣与推荐、双计费/预占/归因、后台兴趣档案、商品广告生命周期、种子与演示账号均已实现并由上述自动化与真实浏览器验收覆盖。`npm test` / `acceptance` / `test:e2e` / `loadtest` 均通过。

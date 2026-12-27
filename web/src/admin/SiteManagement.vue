@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import type { AdminSite, Role, SlotInfo, Topic } from '../types';
-import { apiGet, apiPost, apiPut, errorMessage } from '../lib/api';
+import { apiGet, apiPatch, apiPost, apiPut, errorMessage } from '../lib/api';
 import { authStore } from '../lib/auth';
 import { formatDateTime } from '../lib/format';
 import { SITE_CONFIG, TOPIC_ORDER } from '../lib/siteConfig';
@@ -20,19 +20,22 @@ interface SlotFormState {
 }
 
 const SITE_PAGE_TYPES: Record<string, { value: string; label: string }[]> = {
-  shiyue: [{ value: 'book_detail', label: '图书详情页' }],
-  zhoubao: [
-    { value: 'channel_feed', label: '频道信息流' },
-    { value: 'article_detail', label: '文章正文页' },
+  taobaobao: [],
+  weibobo: [
+    { value: 'post_feed', label: '图文信息流' },
+    { value: 'post_detail', label: '图文详情页' },
   ],
-  shengyu: [{ value: 'episode_detail', label: '播客播放页' }],
+  bilili: [
+    { value: 'video_feed', label: '视频推荐流' },
+    { value: 'video_detail', label: '视频播放页' },
+  ],
 };
 
 const PAGE_TYPE_LABELS: Record<string, string> = {
-  book_detail: '图书详情页',
-  channel_feed: '频道信息流',
-  article_detail: '文章正文页',
-  episode_detail: '播客播放页',
+  video_feed: '视频推荐流',
+  video_detail: '视频播放页',
+  post_feed: '图文信息流',
+  post_detail: '图文详情页',
 };
 
 const sites = ref<AdminSite[]>([]);
@@ -54,7 +57,7 @@ const saving = ref(false);
 const slotForm = reactive<SlotFormState>({
   siteId: '',
   name: '',
-  pageType: 'book_detail',
+  pageType: 'video_feed',
   placement: '',
   spec: '16:9 图文卡片',
   width: 960,
@@ -64,7 +67,7 @@ const slotForm = reactive<SlotFormState>({
 
 const modalSite = computed(() => sites.value.find((site) => site.id === slotForm.siteId) || null);
 const pageTypeOptions = computed(() => SITE_PAGE_TYPES[slotForm.siteId] || []);
-const availableModalSites = computed(() => (isAdmin.value ? sites.value : sites.value.slice(0, 1)));
+const availableModalSites = computed(() => (isAdmin.value ? sites.value.filter((site) => site.kind === 'media') : sites.value.slice(0, 1)));
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -98,7 +101,7 @@ function openCreate(siteId?: string): void {
   const targetSite = siteId || availableModalSites.value[0]?.id || '';
   slotForm.siteId = targetSite;
   slotForm.name = '';
-  slotForm.pageType = (SITE_PAGE_TYPES[targetSite] || [{ value: 'book_detail' }])[0].value;
+  slotForm.pageType = (SITE_PAGE_TYPES[targetSite] || [{ value: 'video_feed' }])[0]?.value || 'video_feed';
   slotForm.placement = '';
   slotForm.spec = '16:9 图文卡片';
   slotForm.width = 960;
@@ -132,7 +135,7 @@ function onSiteChange(): void {
   if (modalMode.value !== 'create') return;
   const options = pageTypeOptions.value;
   if (!options.some((option) => option.value === slotForm.pageType)) {
-    slotForm.pageType = options[0]?.value || 'book_detail';
+    slotForm.pageType = options[0]?.value || 'video_feed';
   }
 }
 
@@ -222,6 +225,41 @@ async function updateMapping(site: AdminSite, mapping: AdminSite['mappings'][num
   }
 }
 
+const memberBusy = ref<string | null>(null);
+
+async function toggleMember(site: AdminSite): Promise<void> {
+  if (memberBusy.value) return;
+  memberBusy.value = site.id;
+  try {
+    const next = site.status === 'disabled' ? 'active' : 'disabled';
+    await apiPatch('admin', `/api/admin/members/${site.id}`, { status: next });
+    toast(next === 'active' ? `${site.name} 已启用` : `${site.name} 已停用`, 'success');
+    await load();
+  } catch (err) {
+    toast(errorMessage(err), 'error');
+  } finally {
+    memberBusy.value = null;
+  }
+}
+
+async function editMember(site: AdminSite): Promise<void> {
+  const name = window.prompt('会员对外名称', site.name);
+  if (name === null) return;
+  const tagline = window.prompt('一句话介绍', site.tagline);
+  if (tagline === null) return;
+  try {
+    await apiPatch('admin', `/api/admin/members/${site.id}`, { name: name.trim() || site.name, tagline });
+    toast('会员展示信息已更新', 'success');
+    await load();
+  } catch (err) {
+    toast(errorMessage(err), 'error');
+  }
+}
+
+function memberKindLabel(kind?: string): string {
+  return kind === 'ecommerce' ? '电商会员' : '媒体会员';
+}
+
 function sortedTopics(): Topic[] {
   return [...topics.value].sort((a, b) => TOPIC_ORDER.indexOf(a.id) - TOPIC_ORDER.indexOf(b.id));
 }
@@ -238,15 +276,15 @@ onBeforeUnmount(() => {
   <div class="admin-page site-page">
     <div class="page-head">
       <div class="page-head-copy">
-        <div class="page-head-eyebrow">SITES &amp; SLOTS · 联盟媒体资源</div>
-        <h1>站点与广告位</h1>
+        <div class="page-head-eyebrow">MEMBERS &amp; SLOTS · 会员与广告位</div>
+        <h1>会员与广告位</h1>
         <p v-if="isAdmin">
-          维护三个成员站点的广告位、素材规格与分类到共同主题的映射。广告位编号由平台发放，站点与内容类型一一对应。
+          维护三个会员的展示信息、启停状态、广告位与分类到共同主题的映射。电商会员淘宝宝拥有商品与广告计划；只有媒体会员可以拥有广告位。
         </p>
-        <p v-else>登记并管理本站的广告位与素材规格。分类主题映射由平台管理员统一维护，站长只读。</p>
+        <p v-else>登记并管理本站的广告位与素材规格。分类主题映射由平台管理员统一维护，广告位提供者只读。</p>
       </div>
       <div class="page-head-actions">
-        <button type="button" class="btn btn-primary" @click="openCreate()">
+        <button v-if="isAdmin || sites.some((site) => site.kind === 'media')" type="button" class="btn btn-primary" @click="openCreate()">
           <AdminIcon name="plus" :size="16" /> 登记广告位
         </button>
       </div>
@@ -276,13 +314,22 @@ onBeforeUnmount(() => {
               <div class="site-title-row">
                 <h2>{{ site.fullName }}</h2>
                 <span class="chip">{{ site.id }}</span>
+                <span class="chip">{{ memberKindLabel(site.kind) }}</span>
+                <span class="chip" :class="{ 'chip-disabled': site.status === 'disabled' }">{{ site.status === 'disabled' ? '已停用' : '已启用' }}</span>
               </div>
-              <p>{{ site.tagline }} · {{ site.contentCount }} 条内容 · {{ site.slots.length }} 个广告位</p>
+              <p>{{ site.tagline }} · {{ site.contentCount }} 条内容 · {{ site.slots.length }} 个广告位{{ site.linkedAccountCount !== undefined ? ` · ${site.linkedAccountCount} 个关联本地账号` : '' }}</p>
+              <p v-if="site.adminUsers?.length">后台关联账号：{{ site.adminUsers.map((account) => `${account.displayName}（${account.roleLabel}）`).join('、') }}</p>
             </div>
           </div>
-          <button type="button" class="btn btn-sm" @click="openCreate(site.id)">
-            <AdminIcon name="plus" :size="14" /> 为本站登记广告位
-          </button>
+          <div class="site-head-actions">
+            <button v-if="isAdmin" type="button" class="btn btn-sm" @click="editMember(site)">编辑展示信息</button>
+            <button v-if="isAdmin" type="button" class="btn btn-sm" :disabled="memberBusy === site.id" @click="toggleMember(site)">
+              {{ site.status === 'disabled' ? '启用会员' : '停用会员' }}
+            </button>
+            <button v-if="site.kind === 'media'" type="button" class="btn btn-sm" @click="openCreate(site.id)">
+              <AdminIcon name="plus" :size="14" /> 为本站登记广告位
+            </button>
+          </div>
         </header>
 
         <div class="site-card-body">
@@ -493,17 +540,17 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 
-.site-avatar.theme-shiyue {
+.site-avatar.theme-taobaobao {
   background: rgba(179, 87, 50, 0.13);
   color: #98491f;
 }
 
-.site-avatar.theme-zhoubao {
+.site-avatar.theme-weibobo {
   background: rgba(185, 46, 42, 0.11);
   color: #a62a27;
 }
 
-.site-avatar.theme-shengyu {
+.site-avatar.theme-bilili {
   background: rgba(31, 169, 161, 0.16);
   color: #0a766f;
 }
@@ -527,6 +574,8 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
 }
 
+.site-head-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.chip-disabled { background: #f3e2df; color: #8a3b30; }
 .site-card-body {
   padding: 21px 24px 22px;
 }

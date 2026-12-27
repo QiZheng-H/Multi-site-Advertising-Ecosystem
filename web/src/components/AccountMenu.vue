@@ -93,12 +93,12 @@ watch(
             <div v-if="user.organizationName" class="summary-org">{{ user.organizationName }}</div>
             <div v-else-if="user.siteName" class="summary-org">{{ user.siteName }} 站长账号</div>
           </div>
-          <div class="account-personalization" :class="{ 'is-on': user.personalizationEnabled }">
+          <div v-if="user.role === 'reader'" class="account-personalization" :class="{ 'is-on': user.personalizationEnabled }">
             <span class="pref-dot" />
             <span>跨站个性化{{ user.personalizationEnabled ? '已开启' : '未开启' }}</span>
           </div>
           <div class="account-divider" />
-          <button type="button" class="account-item" role="menuitem" @click="openPreferences">
+          <button v-if="user.role === 'reader'" type="button" class="account-item" role="menuitem" @click="openPreferences">
             <span>跨站个性化设置</span>
             <span class="item-arrow">→</span>
           </button>

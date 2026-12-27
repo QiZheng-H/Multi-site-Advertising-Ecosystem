@@ -1,167 +1,177 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import type { Context } from './types';
+import type { RouteRecordRaw } from 'vue-router';
+import type { ContentSite, Context } from './types';
 import { currentSession, ensureContext, isBackofficeRole } from './lib/auth';
+import { SITE_CONFIG } from './lib/siteConfig';
 
-const routes = [
-  { path: '/', redirect: '/shiyue' },
-  {
-    path: '/shiyue/login',
-    component: () => import('./components/LoginPage.vue'),
-    meta: { context: 'shiyue', title: '登录 · 拾页' },
-  },
-  {
-    path: '/zhoubao/login',
-    component: () => import('./components/LoginPage.vue'),
-    meta: { context: 'zhoubao', title: '登录 · 昼报' },
-  },
-  {
-    path: '/shengyu/login',
-    component: () => import('./components/LoginPage.vue'),
-    meta: { context: 'shengyu', title: '登录 · 声屿' },
-  },
-  {
-    path: '/shiyue',
-    component: () => import('./components/ContentSiteLayout.vue'),
-    meta: { context: 'shiyue', title: '拾页 · 图书' },
-    children: [
-      { path: '', component: () => import('./sites/shiyue/ShiyueHome.vue'), meta: { title: '拾页 · 把一本好书，翻到下一章' } },
-      { path: 'topic/:topicId', component: () => import('./sites/shiyue/ShiyueTopic.vue'), meta: { title: '主题书架 · 拾页' } },
-      { path: 'book/:contentId', component: () => import('./sites/shiyue/ShiyueBook.vue'), meta: { title: '图书详情 · 拾页' } },
-    ],
-  },
-  {
-    path: '/zhoubao',
-    component: () => import('./components/ContentSiteLayout.vue'),
-    meta: { context: 'zhoubao', title: '昼报 · 新闻' },
-    children: [
-      { path: '', component: () => import('./sites/zhoubao/ZhoubaoHome.vue'), meta: { title: '昼报 · 白天发生的，值得被认真读完' } },
-      { path: 'channel/:topicId', component: () => import('./sites/zhoubao/ZhoubaoChannel.vue'), meta: { title: '频道 · 昼报' } },
-      { path: 'article/:contentId', component: () => import('./sites/zhoubao/ZhoubaoArticle.vue'), meta: { title: '文章 · 昼报' } },
-    ],
-  },
-  {
-    path: '/shengyu',
-    component: () => import('./components/ContentSiteLayout.vue'),
-    meta: { context: 'shengyu', title: '声屿 · 播客' },
-    children: [
-      { path: '', component: () => import('./sites/shengyu/ShengyuHome.vue'), meta: { title: '声屿 · 让声音，带你抵达另一座岛' } },
-      { path: 'topic/:topicId', component: () => import('./sites/shengyu/ShengyuTopic.vue'), meta: { title: '节目分类 · 声屿' } },
-      { path: 'episode/:contentId', component: () => import('./sites/shengyu/ShengyuEpisode.vue'), meta: { title: '单集 · 声屿' } },
-    ],
-  },
-  {
-    path: '/admin/login',
-    component: () => import('./admin/AdminLogin.vue'),
-    meta: { context: 'admin', adminPublic: true, title: '登录 · 知投联盟管理后台' },
-  },
-  {
-    path: '/admin',
-    component: () => import('./admin/AdminLayout.vue'),
-    meta: { context: 'admin' },
-    children: [
-      { path: '', component: () => import('./admin/AdminDashboard.vue'), meta: { title: '工作台' } },
-      {
-        path: 'lab',
-        component: () => import('./admin/AdminLab.vue'),
-        meta: { title: '投放实验室', roles: ['admin'] },
-      },
-      {
-        path: 'campaigns',
-        component: () => import('./admin/CampaignList.vue'),
-        meta: { title: '计划与素材', roles: ['admin', 'advertiser'] },
-      },
-      {
-        path: 'campaigns/new',
-        component: () => import('./admin/CampaignForm.vue'),
-        meta: { title: '新建投放计划', roles: ['advertiser'] },
-      },
-      {
-        path: 'campaigns/:campaignId',
-        component: () => import('./admin/CampaignDetail.vue'),
-        meta: { title: '计划详情', roles: ['admin', 'advertiser'] },
-      },
-      {
-        path: 'campaigns/:campaignId/edit',
-        component: () => import('./admin/CampaignForm.vue'),
-        meta: { title: '编辑投放计划', roles: ['advertiser'] },
-      },
-      {
-        path: 'reviews',
-        component: () => import('./admin/ReviewQueue.vue'),
-        meta: { title: '审核队列', roles: ['admin'] },
-      },
-      {
-        path: 'sites',
-        component: () => import('./admin/SiteManagement.vue'),
-        meta: { title: '站点与广告位', roles: ['admin', 'publisher'] },
-      },
-      {
-        path: 'reports',
-        component: () => import('./admin/ReportsPage.vue'),
-        meta: { title: '数据报表', roles: ['admin', 'advertiser', 'publisher'] },
-      },
-      {
-        path: 'decisions',
-        component: () => import('./admin/DecisionLog.vue'),
-        meta: { title: '决策记录', roles: ['admin'] },
-      },
-    ],
-  },
-  {
-    path: '/landing/:slug',
-    component: () => import('./landing/LandingPage.vue'),
-    meta: { title: '推广详情 · 知投联盟' },
-  },
-  {
-    path: '/:pathMatch(.*)*',
-    component: () => import('./components/NotFound.vue'),
-    meta: { title: '页面未找到 · 知投联盟' },
-  },
-];
+function contentRoutes(site: ContentSite): RouteRecordRaw[] {
+  if (site === 'taobaobao') {
+    return [
+      { path: '', component: () => import('./sites/taobaobao/TaobaoHome.vue'), meta: { title: '淘宝宝 · 逛商品' } },
+      { path: 'topic/:topicId', component: () => import('./sites/taobaobao/TaobaoHome.vue'), meta: { title: '商品主题 · 淘宝宝' } },
+      { path: 'products/:productId', component: () => import('./sites/taobaobao/TaobaoProduct.vue'), meta: { title: '商品详情 · 淘宝宝' } },
+      { path: 'merchant', component: () => import('./sites/taobaobao/TaobaoMerchant.vue'), meta: { title: '商家后台 · 淘宝宝' } },
+    ];
+  }
+  return [
+    { path: '', component: () => import('./sites/media/MediaHome.vue'), meta: { title: SITE_CONFIG[site].fullName } },
+    { path: 'topic/:topicId', component: () => import('./sites/media/MediaHome.vue'), meta: { title: `主题 · ${SITE_CONFIG[site].name}` } },
+    {
+      path: site === 'bilili' ? 'video/:contentId' : 'post/:contentId',
+      component: () => import('./sites/media/MediaDetail.vue'),
+      meta: { title: `详情 · ${SITE_CONFIG[site].name}` },
+    },
+  ];
+}
 
-const router = createRouter({
-  history: createWebHistory(),
-  routes,
-  scrollBehavior(to, from, savedPosition) {
-    if (savedPosition) return savedPosition;
-    if (to.hash) return { el: to.hash, top: 90, behavior: 'smooth' };
-    return { top: 0 };
-  },
-});
+function installContentGuard(router: ReturnType<typeof createRouter>, site: ContentSite): void {
+  router.beforeEach(async () => {
+    try {
+      await ensureContext(site, { createGuest: true });
+    } catch {
+      // The page can still render an actionable error and the login entry remains available.
+    }
+    return true;
+  });
+}
 
-router.beforeEach(async (to) => {
-  const context = to.meta.context as Context | undefined;
-  if (context === 'admin') {
+function afterEachTitle(router: ReturnType<typeof createRouter>): void {
+  router.afterEach((to) => {
+    const title = to.meta.title as string | undefined;
+    document.title = title ? `${title} | 知投 · 四站广告生态` : '知投 · 四站广告生态';
+  });
+}
+
+export function createContentRouter(site: ContentSite) {
+  const routes: RouteRecordRaw[] = [
+    {
+      path: '/login',
+      component: () => import('./components/LoginPage.vue'),
+      meta: { context: site, title: `登录 · ${SITE_CONFIG[site].name}` },
+    },
+    {
+      path: '/',
+      component: () => import('./components/ContentSiteLayout.vue'),
+      meta: { context: site },
+      children: contentRoutes(site).map((route) => ({ ...route, meta: { ...route.meta, context: site } })),
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      component: () => import('./components/NotFound.vue'),
+      meta: { context: site, title: '页面未找到 · 知投' },
+    },
+  ];
+  const router = createRouter({
+    history: createWebHistory(),
+    routes,
+    scrollBehavior(to, _from, savedPosition) {
+      if (savedPosition) return savedPosition;
+      if (to.hash) return { el: to.hash, top: 90, behavior: 'smooth' };
+      return { top: 0 };
+    },
+  });
+  installContentGuard(router, site);
+  afterEachTitle(router);
+  return router;
+}
+
+export function createAdsRouter() {
+  const routes: RouteRecordRaw[] = [
+    { path: '/', redirect: '/admin' },
+    {
+      path: '/admin/login',
+      component: () => import('./admin/AdminLogin.vue'),
+      meta: { context: 'admin', adminPublic: true, title: '登录 · 知投广告平台' },
+    },
+    {
+      path: '/admin',
+      component: () => import('./admin/AdminLayout.vue'),
+      meta: { context: 'admin' },
+      children: [
+        { path: '', component: () => import('./admin/AdminDashboard.vue'), meta: { title: '工作台' } },
+        { path: 'lab', component: () => import('./admin/AdminLab.vue'), meta: { title: '投放实验室', roles: ['admin'] } },
+        {
+          path: 'campaigns',
+          component: () => import('./admin/CampaignList.vue'),
+          meta: { title: '计划与素材', roles: ['admin', 'advertiser'] },
+        },
+        {
+          path: 'campaigns/new',
+          component: () => import('./admin/CampaignForm.vue'),
+          meta: { title: '新建投放计划', roles: ['advertiser'] },
+        },
+        {
+          path: 'campaigns/:campaignId',
+          component: () => import('./admin/CampaignDetail.vue'),
+          meta: { title: '计划详情', roles: ['admin', 'advertiser'] },
+        },
+        {
+          path: 'campaigns/:campaignId/edit',
+          component: () => import('./admin/CampaignForm.vue'),
+          meta: { title: '编辑投放计划', roles: ['advertiser'] },
+        },
+        {
+          path: 'reviews',
+          component: () => import('./admin/ReviewQueue.vue'),
+          meta: { title: '审核队列', roles: ['admin'] },
+        },
+        {
+          path: 'sites',
+          component: () => import('./admin/SiteManagement.vue'),
+          meta: { title: '会员与广告位', roles: ['admin', 'publisher'] },
+        },
+        {
+          path: 'interest',
+          component: () => import('./admin/InterestProfiles.vue'),
+          meta: { title: '用户兴趣档案', roles: ['admin'] },
+        },
+        {
+          path: 'reports',
+          component: () => import('./admin/ReportsPage.vue'),
+          meta: { title: '数据报表', roles: ['admin', 'advertiser', 'publisher'] },
+        },
+        {
+          path: 'decisions',
+          component: () => import('./admin/DecisionLog.vue'),
+          meta: { title: '决策记录', roles: ['admin'] },
+        },
+      ],
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      component: () => import('./components/NotFound.vue'),
+      meta: { title: '页面未找到 · 知投广告平台' },
+    },
+  ];
+  const router = createRouter({
+    history: createWebHistory(),
+    routes,
+    scrollBehavior(_to, _from, savedPosition) {
+      if (savedPosition) return savedPosition;
+      return { top: 0 };
+    },
+  });
+  router.beforeEach(async (to) => {
+    const context = to.meta.context as Context | undefined;
+    if (context !== 'admin') return true;
     try {
       await ensureContext('admin', { createGuest: false });
     } catch {
-      // The login page will still be shown so the user can retry.
+      // AdminLogin remains visible if the API is unavailable, with retry possible.
     }
     const session = currentSession('admin');
     const loggedIn = Boolean(session?.user && isBackofficeRole(session.user.role));
     if (to.meta.adminPublic) return true;
-    if (!loggedIn) {
-      return { path: '/admin/login', query: { redirect: to.fullPath } };
-    }
+    if (!loggedIn) return { path: '/admin/login', query: { redirect: to.fullPath } };
     const roles = to.meta.roles as string[] | undefined;
     if (roles && !roles.includes(session!.user!.role)) {
       return { path: '/admin', query: { denied: '1' } };
     }
     return true;
-  }
-  if (context) {
-    try {
-      await ensureContext(context, { createGuest: true });
-    } catch {
-      // Rendering the page will surface an actionable error and login remains available.
-    }
-  }
-  return true;
-});
-
-router.afterEach((to) => {
-  const title = to.meta.title as string | undefined;
-  document.title = title ? `${title} | 知投 · 三站广告联盟` : '知投 · 三站广告联盟';
-});
-
-export default router;
+  });
+  router.afterEach((to) => {
+    const title = to.meta.title as string | undefined;
+    document.title = title ? `${title} | 知投广告平台` : '知投广告平台';
+  });
+  return router;
+}
