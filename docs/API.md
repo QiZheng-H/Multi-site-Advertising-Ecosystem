@@ -25,7 +25,7 @@
 | `GET` | `/api/auth/me` | 当前后台会话 |
 | `POST` | `/api/auth/logout` | 退出后台会话 |
 
-`/api/meta` 的 `pricing` 至少包含 `impressionPriceCents=2`、`clickPriceCents=20`、`reservationSeconds=120`、`clickAttributionSeconds=1800`、`mediaSharePercent=70`；`interest` 包含 `windowDays`、`halfLifeDays`、`threshold`、`recentHours`、`productViewWeight`、`base=4`；`weights` 含 `interest=70`、`recent=15`、`priority=10`、`sameProduct=5`。
+`/api/meta` 的 `pricing` 至少包含 `impressionPriceCents=2`、`clickPriceCents=20`、`reservationSeconds=120`、`clickAttributionSeconds=1800`、`mediaSharePercent=70`；`interest` 包含 `windowDays`、`halfLifeDays`、`threshold`、`recentHours`、`productViewWeight`、`base=4`；`weights` 含 `interest=55`、`categoryInterest=25`、`recentCategory=10`、`priority=10`（`ruleVersion=product-interest-v2`）。旧的 `recent` / `sameProduct` 权重已删除。
 
 ## 2. 会员站调用 ads 的站点密钥接口
 
@@ -44,7 +44,8 @@
 
 ### 2.1 商品事件规则
 
-- `action` 一期只支持 `view`；广告平台从 `product_ref` 读取真实 `topic_id`，忽略请求体中的主题。
+- `action` 一期只支持 `view`；广告平台从 `product_ref` 读取真实 `topic_id` 与 `category`（商品类型），忽略请求体中的主题/类型。
+- 浏览事件与兴趣贡献保存浏览当时的 `category` 快照；`/api/product-events` 与 `/api/products/:id/view` 响应含 `category`。`/api/me/interest` 与后台档案新增 `categories`（`{id,label,raw,interest,contributionCount,productCount}`），使用与 `topics` 相同的 30 天窗口、7 天半衰期公式。
 - 商品必须属于 `taobaobao` 且状态为 `active`；非活跃商品记录 `counted=false`、`reason=PRODUCT_INACTIVE`。
 - 同一 `eventId` 重复上报返回同一结果（`duplicate:true`）；不同用户使用同一 `eventId` 返回 `409 EVENT_ID_CONFLICT`。
 - 同一用户、同一商品、同一业务日只计一次贡献；重复打开 `counted=false`、`reason=DUPLICATE_VIEW_TODAY`，但每次事件仍会记录。
@@ -64,6 +65,7 @@
     "slotId": "bilili_feed",
     "productId": "tb_p_003",
     "productName": "云岚降噪耳机",
+    "productCategory": "数码配件",
     "title": "云岚降噪耳机",
     "body": "……",
     "ctaText": "去淘宝宝看看",
@@ -72,12 +74,13 @@
   "clickPath": "/api/ads/click/<deliveryToken>",
   "expiresAt": "2026-12-26T15:00:00.000Z",
   "personalized": true,
-  "reason": "你近期在淘宝宝浏览过「科技数码」类商品，形成了 0.33 的主题兴趣",
+  "reason": "你近期在淘宝宝浏览过「数码配件」类商品（同类型兴趣 0.33），也浏览过「科技数码」类商品（主题兴趣 0.33），优先推荐同类型产品",
   "reasons": ["…"],
   "ad": {
     "deliveryToken": "…",
     "clickUrl": "/api/ads/click/<deliveryToken>",
     "productId": "tb_p_003",
+    "productCategory": "数码配件",
     "topicId": "tech",
     "topicLabel": "科技数码",
     "title": "云岚降噪耳机",
@@ -94,6 +97,8 @@
 ```
 
 `clickPath` 始终是当前媒体站同源路径；`deliveryToken` 绑定站点、广告位、用户/访客会话与一次决策。无填充返回 `filled:false`、`personalized:false` 与站内自有 `fallback`（不计费）。非个性化模式响应不得包含“根据你在淘宝宝看过…”之类的理由，`reason(s)` 只说明当前页面主题匹配。
+
+个性化得分为 `55×I主题 + 25×I商品类型 + 10×近期同类型浏览(24h) + 10×priority`。候选的 `topicInterest`、`category`、`categoryInterest` 与分项得分在 `/api/admin/preview` 的 `candidates[]` 中可见；`/api/admin/interest-profiles/:uid` 的 `categories[]` 给出 `锅具` 等类型兴趣。浏览不粘锅后，例如 `锅具` 类型下的 `铸铁焖炖锅` 可以进入候选并在首屏胜出，`咖啡器具` 等仅同主题不同类型的候选排在后面。
 
 ### 2.3 曝光与点击校验
 

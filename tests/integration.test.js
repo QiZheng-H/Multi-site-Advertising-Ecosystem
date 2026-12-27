@@ -123,6 +123,56 @@ test('商品浏览 → 科技数码贡献 → 下一次媒体决策为个性化�
   });
 });
 
+test('浏览不粘锅后，媒体优先推送同类型（锅具）其他商品，同主题不同品类型靠后', async () => {
+  await withEnv(async (env) => {
+    const meta = await env.call('ads', '/api/meta');
+    const pots = meta.data.products.filter((p) => p.category === '锅具');
+    assert.ok(pots.length >= 4, '演示数据应包含一口不粘锅与多口锅具');
+    assert.ok(pots.some((p) => p.productId === 'tb_p_012'));
+
+    const tbToken = await env.login('taobaobao', 'xiaobai');
+    const view = await env.call('taobaobao', '/api/products/tb_p_012/view', {
+      method: 'POST', token: tbToken, body: { eventId: 'event-same-type-0001' },
+    });
+    assert.equal(view.status, 200);
+    assert.equal(view.data.counted, true);
+    assert.equal(view.data.topicId, 'food');
+    assert.equal(view.data.category, '锅具');
+
+    const interest = await env.call('taobaobao', '/api/me/interest', { token: tbToken });
+    const potType = interest.data.categories.find((item) => item.id === '锅具');
+    assert.ok(potType && potType.interest >= 0.1, '浏览一口锅后应形成「锅具」类型兴趣');
+    assert.equal(interest.data.categories.some((item) => item.id === '咖啡器具'), false);
+
+    const biliToken = await env.login('bilili', 'xiaobai');
+    const decision = await decide(env, 'bilili', biliToken, {
+      slotId: 'bilili_feed', contentId: 'bili_sports_1',
+    });
+    assert.equal(decision.status, 200);
+    assert.equal(decision.data.personalized, true);
+    assert.equal(decision.data.ad.productCategory, '锅具');
+    assert.notEqual(decision.data.ad.productId, 'tb_p_012', '同类型其他锅具应能胜出，而不是只推不粘锅');
+    assert.match(decision.data.reason, /同类型/);
+    assert.match(decision.data.reason, /锅具/);
+    assert.ok(decision.data.reasons.some((reason) => reason.includes('生活美食')), '主题兴趣理由仍保留');
+
+    const admin = await env.adminLogin('admin');
+    const preview = await env.call('ads', '/api/admin/preview', {
+      method: 'POST', token: admin,
+      body: { userId: 3, siteId: 'bilili', slotId: 'bilili_feed', contentId: 'bili_sports_1' },
+    });
+    assert.equal(preview.status, 200);
+    const potCandidates = preview.data.candidates.filter((candidate) => candidate.category === '锅具');
+    assert.ok(potCandidates.length >= 4);
+    assert.ok(potCandidates.every((candidate) => candidate.score.categoryInterest > 0));
+    const coffee = preview.data.candidates.find((candidate) => candidate.category === '咖啡器具');
+    assert.ok(coffee, '同主题的咖啡器具仍是候选（同主题兜底）');
+    assert.equal(coffee.score.categoryInterest, 0);
+    assert.ok(preview.data.winner.score.total > coffee.score.total);
+    assert.equal(preview.data.winner.category, '锅具');
+  });
+});
+
 test('访客与未达兴趣门槛的用户走非个性化兜底：只看页面主题，不显示商品兴趣理由', async () => {
   await withEnv(async (env) => {
     const guestToken = await env.guest('bilili');
@@ -673,6 +723,13 @@ test('后台角色权限：广告投放商仅淘宝宝、广告位提供者仅�
     assert.equal(slots.status, 200);
     assert.ok(slots.data.slots.length > 0);
     assert.ok(slots.data.slots.every((slot) => slot.memberId === 'bilili'));
+
+    // 三种角色都必须能打开自己的工作台（publisher dashboard 的账本范围过滤）。
+    for (const [token, role] of [[admin, 'admin'], [advertiser, 'advertiser'], [pubBili, 'publisher'], [pubWb, 'publisher']]) {
+      const dashboard = await env.call('ads', '/api/dashboard', { token });
+      assert.equal(dashboard.status, 200, `${role} dashboard 应返回 200`);
+      assert.equal(dashboard.data.role, role);
+    }
   });
 });
 

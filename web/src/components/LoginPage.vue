@@ -644,41 +644,159 @@ function continueAsGuest(): void {
 }
 
 /* distinct login heroes */
+.login-taobaobao .login-hero {
+  background:
+    radial-gradient(circle at 86% 16%, rgba(255, 255, 255, 0.22), transparent 18%),
+    radial-gradient(circle at 72% 78%, rgba(255, 198, 63, 0.28), transparent 22%),
+    linear-gradient(135deg, #ff9a1f 0%, #ff6500 48%, #f04400 100%);
+  color: #ffffff;
+  --ink: #ffffff;
+  --ink-soft: rgba(255, 255, 255, 0.9);
+  --muted: rgba(255, 255, 255, 0.72);
+  --line: rgba(255, 255, 255, 0.24);
+  --line-strong: rgba(255, 255, 255, 0.34);
+  --accent: #ffffff;
+  --accent-strong: #ffffff;
+  --accent-soft: rgba(255, 255, 255, 0.17);
+  --button-ink: #ff5000;
+}
+
+.login-taobaobao .login-hero::before {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.55) 0.8px, transparent 0.8px);
+  opacity: 0.2;
+}
+
+.login-taobaobao .login-hero::after {
+  content: "";
+  position: absolute;
+  top: 90px;
+  right: -130px;
+  width: 380px;
+  height: 380px;
+  border: 62px solid rgba(255, 255, 255, 0.08);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.login-taobaobao .hero-copy h1 em {
+  color: #ffe08a;
+}
+
+.login-bilili .login-hero {
+  background:
+    radial-gradient(circle at 82% 18%, rgba(255, 255, 255, 0.84) 0 8%, transparent 8.5%),
+    radial-gradient(circle at 82% 18%, rgba(255, 255, 255, 0.42) 0 17%, transparent 17.5%),
+    radial-gradient(circle at 8% 90%, rgba(255, 255, 255, 0.28), transparent 26%),
+    linear-gradient(145deg, #dcf8ff 0%, #a7eaff 42%, #63d7ff 100%);
+  color: #0a4057;
+  --ink: #0a4057;
+  --ink-soft: #245a70;
+  --muted: #4b7e92;
+  --line: rgba(8, 74, 101, 0.14);
+  --line-strong: rgba(8, 74, 101, 0.24);
+  --accent: #fb7299;
+  --accent-strong: #f35d8b;
+  --accent-soft: rgba(255, 255, 255, 0.42);
+  --button-ink: #ffffff;
+}
+
+.login-bilili .login-hero::before {
+  background-image: radial-gradient(rgba(20, 113, 145, 0.5) 0.8px, transparent 0.8px);
+  opacity: 0.18;
+}
+
+.login-bilili .login-hero::after {
+  content: "";
+  position: absolute;
+  top: 80px;
+  right: -110px;
+  width: 360px;
+  height: 360px;
+  border: 58px solid rgba(255, 255, 255, 0.3);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.login-bilili .login-hero .hero-watermark {
+  color: #ffffff;
+  opacity: 0.3;
+  text-shadow: 0 16px 50px rgba(0, 174, 236, 0.25);
+}
+
+.login-bilili .hero-copy h1 em {
+  color: #fb7299;
+}
+
 .login-weibobo .login-hero {
-  background: #181716;
-  color: #f6f0e7;
-  --ink: #f6f0e7;
-  --ink-soft: #d8cfc0;
-  --muted: #a59a89;
-  --line: rgba(246, 240, 231, 0.16);
-  --line-strong: rgba(246, 240, 231, 0.33);
-  --accent: #e0554d;
-  --accent-soft: rgba(224, 85, 77, 0.18);
-  --button-ink: #fff7ef;
+  background:
+    radial-gradient(circle at 85% 18%, rgba(255, 255, 255, 0.2), transparent 20%),
+    radial-gradient(circle at 68% 82%, rgba(255, 224, 139, 0.26), transparent 23%),
+    linear-gradient(135deg, #ffb12b 0%, #ff8a00 40%, #f0441a 73%, #d81e35 100%);
+  color: #ffffff;
+  --ink: #ffffff;
+  --ink-soft: rgba(255, 255, 255, 0.9);
+  --muted: rgba(255, 255, 255, 0.72);
+  --line: rgba(255, 255, 255, 0.24);
+  --line-strong: rgba(255, 255, 255, 0.34);
+  --accent: #ffffff;
+  --accent-strong: #ffffff;
+  --accent-soft: rgba(255, 255, 255, 0.17);
+  --button-ink: #ff8200;
 }
 
 .login-weibobo .login-hero::after {
   content: "";
   position: absolute;
-  top: 0;
-  left: 34px;
-  width: 2px;
-  height: 100%;
-  background: var(--accent);
-  opacity: 0.8;
+  top: 100px;
+  right: -130px;
+  width: 390px;
+  height: 300px;
+  border: 56px solid rgba(255, 255, 255, 0.1);
+  border-radius: 50%;
+  pointer-events: none;
 }
 
-.login-bilili .login-hero {
-  background:
-    radial-gradient(circle at 80% 12%, rgba(79, 209, 197, 0.22), transparent 42%),
-    linear-gradient(150deg, #102b30, #07171a 70%);
-  color: var(--ink);
-  --ink-soft: #c3d8d4;
-  --muted: #8ba8a4;
+.login-weibobo .login-hero::before {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.55) 0.8px, transparent 0.8px);
+  opacity: 0.2;
 }
 
-.login-bilili .login-hero .hero-watermark {
-  opacity: 0.11;
+.login-weibobo .hero-copy h1 em {
+  color: #fff2bd;
+}
+
+.login-taobaobao .login-form .btn-primary {
+  border-radius: 7px;
+  background: linear-gradient(135deg, #ff8000, #ff5000);
+  border-color: transparent;
+}
+
+.login-taobaobao .login-form .btn-primary:hover {
+  background: linear-gradient(135deg, #ff6800, #e74600);
+}
+
+.login-bilili .login-form .btn-primary {
+  border-radius: 8px;
+  background: #00aeec;
+  border-color: #00aeec;
+  box-shadow: 0 12px 24px -16px rgba(0, 174, 236, 0.75);
+}
+
+.login-bilili .login-form .btn-primary:hover {
+  background: #009bd3;
+  border-color: #009bd3;
+}
+
+.login-weibobo .login-form .btn-primary {
+  border-radius: 5px;
+  background: #ff8200;
+  border-color: #ff8200;
+  box-shadow: 0 12px 24px -16px rgba(255, 130, 0, 0.75);
+}
+
+.login-weibobo .login-form .btn-primary:hover {
+  background: #e96c00;
+  border-color: #e96c00;
 }
 
 .login-side {

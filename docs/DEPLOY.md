@@ -104,6 +104,8 @@ sudo systemctl start zhitou-ads zhitou-taobaobao zhitou-bilili zhitou-weibobo
 
 **数据库迁移说明**：v2 schema 迁移 `ads_002_four_site_ecosystem` 会删除旧的 `sites/advertiser_orgs/behavior_events/favorites/...` 与旧 `content_ref` 结构（不迁移旧数据）；`data/shiyue.sqlite`、`data/zhoubao.sqlite`、`data/shengyu.sqlite` 不再使用。旧方向线上库不要原地升级；按课程要求直接用新四库与种子。如需保留旧数据请自行先备份。
 
+`ads_003_product_type_interest` 是只增列的迁移：为 `product_view_events` / `interest_contributions` 增加 `category` 并用 `product_ref.category` 回填旧行，重启 ads 时自动执行。它把规则版本升到 `product-interest-v2`；要获得新增的 3 件同类型锅具演示商品与 3 个广告计划，请停止服务后执行 `npm run reset-demo`（会清空四个演示库）。
+
 ## 3. 环境变量摘要
 
 | 变量 | 说明 |

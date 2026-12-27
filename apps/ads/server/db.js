@@ -380,6 +380,31 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_ledger_kind_date ON billing_ledger (kind, business_date);
     `,
   },
+  {
+    id: 'ads_003_product_type_interest',
+    sql: `
+      -- Same-type recommendations: snapshot a product's fine-grained category
+      -- (商品类型 / 品类, e.g. 锅具) next to the broad topic on every counted
+      -- view. Existing rows are backfilled from product_ref so old profiles
+      -- immediately gain type interest.
+      ALTER TABLE product_view_events ADD COLUMN category TEXT NOT NULL DEFAULT '';
+      ALTER TABLE interest_contributions ADD COLUMN category TEXT NOT NULL DEFAULT '';
+
+      UPDATE product_view_events
+      SET category = COALESCE(
+        (SELECT p.category FROM product_ref p WHERE p.product_id = product_view_events.product_id), ''
+      );
+      UPDATE interest_contributions
+      SET category = COALESCE(
+        (SELECT p.category FROM product_ref p WHERE p.product_id = interest_contributions.product_id), ''
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_interest_uid_category
+        ON interest_contributions (uid, category);
+      CREATE INDEX IF NOT EXISTS idx_product_view_uid_category
+        ON product_view_events (uid, category, occurred_at DESC);
+    `,
+  },
 ];
 
 export function openDatabase(filename) {

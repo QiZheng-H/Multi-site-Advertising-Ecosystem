@@ -13,14 +13,17 @@ function contentRoutes(site: ContentSite): RouteRecordRaw[] {
       { path: 'merchant', component: () => import('./sites/taobaobao/TaobaoMerchant.vue'), meta: { title: '商家后台 · 淘宝宝' } },
     ];
   }
+  if (site === 'bilili') {
+    return [
+      { path: '', component: () => import('./sites/media/BililiHome.vue'), meta: { title: 'bilili · 视频首页' } },
+      { path: 'topic/:topicId', component: () => import('./sites/media/BililiHome.vue'), meta: { title: '视频频道 · bilili' } },
+      { path: 'video/:contentId', component: () => import('./sites/media/BililiVideo.vue'), meta: { title: '视频播放 · bilili' } },
+    ];
+  }
   return [
-    { path: '', component: () => import('./sites/media/MediaHome.vue'), meta: { title: SITE_CONFIG[site].fullName } },
-    { path: 'topic/:topicId', component: () => import('./sites/media/MediaHome.vue'), meta: { title: `主题 · ${SITE_CONFIG[site].name}` } },
-    {
-      path: site === 'bilili' ? 'video/:contentId' : 'post/:contentId',
-      component: () => import('./sites/media/MediaDetail.vue'),
-      meta: { title: `详情 · ${SITE_CONFIG[site].name}` },
-    },
+    { path: '', component: () => import('./sites/media/WeiboHome.vue'), meta: { title: '微博博 · 图文首页' } },
+    { path: 'topic/:topicId', component: () => import('./sites/media/WeiboHome.vue'), meta: { title: `微博频道 · ${SITE_CONFIG[site].name}` } },
+    { path: 'post/:contentId', component: () => import('./sites/media/WeiboPost.vue'), meta: { title: '微博正文 · 微博博' } },
   ];
 }
 

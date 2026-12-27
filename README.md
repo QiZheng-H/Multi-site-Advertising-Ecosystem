@@ -58,9 +58,9 @@ npm run start:weibobo    # http://127.0.0.1:3003
 
 - **会员与角色**：`members` 只有 `taobaobao`（`ecommerce`）、`bilili`、`weibobo`（`media`）；ads 自己不是会员。`advertiser` 必须绑定 `taobaobao`，`publisher` 必须绑定一个媒体会员。
 - **商品与同步**：商品保存在 `taobaobao.sqlite`；商家保存/上下架后，淘宝宝 BFF 通过服务器端 `X-Site-Id/X-Site-Key` 同步最小快照到 `ads.product_ref`。
-- **商品兴趣**：只有淘宝宝商品详情页 `view` 计分，每次 `PRODUCT_VIEW_WEIGHT=2`；同一用户/商品/业务日（Asia/Shanghai）只计一次；`eventId` 幂等。30 天窗口、7 天半衰期、`S_t = max(0, Σ(2×0.5^(ageDays/7)) + manualWeight_t)`、`I_t = S_t / (4 + ΣS_k)`，阈值 `0.10`。
+- **商品兴趣**：只有淘宝宝商品详情页 `view` 计分，每次 `PRODUCT_VIEW_WEIGHT=2`；同一用户/商品/业务日（Asia/Shanghai）只计一次；`eventId` 幂等。30 天窗口、7 天半衰期、`S_t = max(0, Σ(2×0.5^(ageDays/7)) + manualWeight_t)`、`I_t = S_t / (4 + ΣS_k)`，阈值 `0.10`。同时按商品**类型**（`category`，如「锅具」）用同一公式累计**同类型兴趣**；浏览一口不粘锅会让煎锅、炖锅、奶锅等同类锅具一起成为候选。
 - **广告计划**：必须绑定一个 `active` 的 `product_ref`，主题由商品推导，落地页固定为淘宝宝商品详情。草稿 → 待审核 → 通过/驳回；修改已通过计划自动重新送审。
-- **广告决策**：个性化模式（用户开启个性化且存在 `I_t ≥ 0.10` 的候选主题）使用 `70×I_campaignTopic + 15×近期主题浏览 + 10×priority + 5×近期浏览同商品`，页面主题不参与得分；否则仅按当前页面主题、优先级、当日曝光更少、计划 ID 兜底。响应带 `personalized` 与 `reason(s)`。
+- **广告决策**：个性化模式（用户开启个性化且存在主题或商品类型 `I ≥ 0.10` 的候选）使用 `55×I_主题 + 25×I_商品类型 + 10×近24小时同类型浏览 + 10×priority`；**不再单独奖励“同一件商品”**，同类型其他商品与已浏览商品同场竞争。页面主题不参与得分；否则仅按当前页面主题、优先级、当日曝光更少、计划 ID 兜底。响应带 `personalized`、`productCategory` 与 `reason(s)`。
 - **双计费**：决策先预占「一次曝光价 2 分 + 一次点击价 20 分」并占 1 次频次；曝光确认扣 2 分并保留 20 分点击预占；首次有效点击扣 20 分并释放点击预占；未确认/未点击到期释放；每 `delivery` 至多一条 impression 账本和一条 click 账本。默认归因窗口 1800 秒，预占等待 120 秒。
 - **媒体分成**：按媒体会员 + 北京自然日汇总已结费用（曝光费 + 点击费）后 `floor(花费 × 70%)`。
 - **点击链路**：媒体站同源 `GET /api/ads/click/:deliveryToken` → 媒体 BFF 用站点密钥调用 ads `POST /api/ads/clicks` → ads 返回审核后的淘宝宝落地地址 → BFF 返回 302。ads 旧的 `/go/:token` 已删除。
@@ -74,11 +74,11 @@ npm run test:e2e       # 先构建四套前端，再用真实 Chrome 跑 9 步�
 npm run loadtest       # 并发决策/曝光/点击并校验预算、账本、幂等不变量
 ```
 
-本次实测（2026-12-26，Node v24.15.0，本机 Chrome headless）：
+本次实测（2026-12-27，Node v24.15.0，本机 Chrome headless）：
 
 | 检查 | 结果 |
 | --- | --- |
-| `npm test` | **31 / 31 通过**：推荐纯函数 6、HTTP 集成 18、并发场景 7 |
+| `npm test` | **33 / 33 通过**：推荐纯函数 7、HTTP 集成 19、并发场景 7 |
 | `npm run acceptance` | **7 / 7 项通过** |
 | `npm run test:e2e` | **9 / 9 步通过**（1440px，Chrome headless；无页面脚本错误） |
 | `npm run loadtest`（默认 400 决策 / 并发 40） | **0 错误**；预算超支 0、重复账本 0、`reconcile.consistent=true` |
@@ -97,7 +97,7 @@ packages/
   core/                # 错误、时间、安全、商品兴趣/排序纯函数、默认值
   content-server/      # 媒体站共用 BFF：本地会话、内容目录、content_ref 同步、同源点击
   commerce-server/     # 淘宝宝后端：商品 DB、商家登录与商品同步、推广计划转发
-  demo-data/seed-data.js  # 四站演示数据（12 商品、24 媒体内容、4 广告位、14 计划）
+  demo-data/seed-data.js  # 四站演示数据（15 商品：含 4 件锅具、24 媒体内容、4 广告位、17 计划）
 web/src/
   sites/taobaobao/     # TaobaoHome / TaobaoProduct / TaobaoMerchant
   sites/media/         # MediaHome / MediaDetail（bilili 与 weibobo 共用）

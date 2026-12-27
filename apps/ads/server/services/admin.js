@@ -353,7 +353,7 @@ export function createAdminService({ db, config, now, campaigns, reports, intere
       trendReport = reportForRange(session, from, today, 'day');
       breakdownReport = reportForRange(session, from, today, 'campaign');
     } else {
-      const deliveries = ledgerTotals('l.business_date = ? AND d.member_id = ?', [today, memberId]);
+      const deliveries = ledgerTotals('l.business_date = ? AND l.member_id = ?', [today, memberId]);
       const requests = requestTotals('member_id = ? AND business_date = ?', [memberId, today]);
       metrics.todayRequests = requests.requests;
       metrics.todayFilledRequests = requests.filled;

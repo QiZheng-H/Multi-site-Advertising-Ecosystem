@@ -182,7 +182,7 @@ export const PRODUCTS = [
   {
     productId: 'tb_p_011',
     name: '手冲咖啡壶套装',
-    category: '厨房器具',
+    category: '咖啡器具',
     topicId: 'food',
     description: '细口手冲壶、陶瓷滤杯与 40 张滤纸，在家也能冲出一杯干净明亮的咖啡。',
     priceCents: 27900,
@@ -191,11 +191,38 @@ export const PRODUCTS = [
   {
     productId: 'tb_p_012',
     name: '一人食不粘锅',
-    category: '厨房器具',
+    category: '锅具',
     topicId: 'food',
     description: '20 厘米不粘小锅，导热快、好清洗，做一顿十分钟的工作日晚餐刚刚好。',
     priceCents: 15900,
     imagePath: '/media/products/tb_p_012.svg',
+  },
+  {
+    productId: 'tb_p_013',
+    name: '铸铁焖炖锅',
+    category: '锅具',
+    topicId: 'food',
+    description: '24 厘米加厚铸铁锅，蓄热均匀，炖汤、焖肉、一锅出的周末晚餐都靠它。',
+    priceCents: 29900,
+    imagePath: '/media/products/tb_p_013.svg',
+  },
+  {
+    productId: 'tb_p_014',
+    name: '轻量不粘煎锅',
+    category: '锅具',
+    topicId: 'food',
+    description: '26 厘米轻量锅身，少油不粘，煎蛋、煎鱼和早餐三明治都刚刚好。',
+    priceCents: 18900,
+    imagePath: '/media/products/tb_p_014.svg',
+  },
+  {
+    productId: 'tb_p_015',
+    name: '陶瓷奶锅',
+    category: '锅具',
+    topicId: 'food',
+    description: '18 厘米陶瓷涂层奶锅，热牛奶、煮面、熬酱，一只锅照顾小份量的日常。',
+    priceCents: 12900,
+    imagePath: '/media/products/tb_p_015.svg',
   },
 ];
 
@@ -450,7 +477,8 @@ export const SEED_CAMPAIGN_PLAN = [
     productId: product.productId,
     reviewStatus: 'APPROVED',
     paused: false,
-    priority: [0.5, 0.6, 0.7][index % 3],
+    // 同类型锅具轮流排到前面：浏览不粘锅后，第一屏优先展示另一口锅。
+    priority: { tb_p_013: 0.85, tb_p_014: 0.75, tb_p_015: 0.65 }[product.productId] ?? [0.5, 0.6, 0.7][index % 3],
     totalBudgetCents: 100000,
     frequencyPerDay: 3,
   })),

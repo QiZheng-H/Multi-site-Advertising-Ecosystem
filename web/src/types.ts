@@ -152,7 +152,14 @@ export interface MetaResponse {
     recentHours?: number;
     productViewWeight?: number;
   };
-  weights: { interest: number; recent?: number; priority: number; sameProduct?: number };
+  weights: {
+    interest: number;
+    categoryInterest?: number;
+    recentCategory?: number;
+    priority: number;
+    recent?: number;
+    sameProduct?: number;
+  };
   generatedAt: string;
   products?: ProductInfo[];
   categories?: string[];
@@ -167,6 +174,7 @@ export interface AdCreative {
   campaignName?: string;
   topicId?: string;
   topicLabel?: string;
+  productCategory?: string;
   title: string;
   body: string;
   ctaText: string;
@@ -250,6 +258,15 @@ export interface InterestProfileResponse {
   totalRaw: number;
   denominator: number;
   topics: InterestTopicView[];
+  categories?: {
+    id: string;
+    label: string;
+    raw: number;
+    automaticRaw: number;
+    interest: number;
+    contributionCount: number;
+    productCount: number;
+  }[];
   baseline?: {
     totalRaw: number;
     denominator: number;
@@ -295,6 +312,7 @@ export interface Campaign {
   clickReservedCents?: number;
   topicId: string;
   topicLabel: string;
+  category?: string;
   reviewStatus: 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
   paused: boolean;
   effectiveStatus: string;
@@ -495,6 +513,7 @@ export interface LabCandidate {
   clickReservedCents?: number;
   topicId: string;
   topicLabel: string;
+  category?: string;
   priority: number;
   reviewStatus: string;
   paused: boolean;
@@ -508,6 +527,10 @@ export interface LabCandidate {
     total: number;
     interest: number;
     interestPoints: number;
+    categoryInterest?: number;
+    categoryInterestPoints?: number;
+    recentCategory?: boolean;
+    recentCategoryPoints?: number;
     pageMatch: boolean;
     pageMatchPoints: number;
     priority: number;
@@ -554,6 +577,7 @@ export interface LabPreviewResponse {
     advertiserName: string;
     topicId: string;
     topicLabel: string;
+    category?: string;
     score: LabCandidate['score'];
     creative: CampaignCreative;
     previewReasons: string[];

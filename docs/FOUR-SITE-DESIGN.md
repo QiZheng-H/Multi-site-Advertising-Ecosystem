@@ -17,7 +17,7 @@
 
 - 广告计划必须绑定一个 active 商品；主题与落地页由服务端从 `product_ref` 推导；审核状态机。
 - 兴趣只来自淘宝宝商品浏览；30 天窗口、7 天半衰期、阈值 0.10，人工调整有审计。
-- 个性化：`70×I_topic + 15×近期主题 + 10×priority + 5×近期同商品`；非个性化仅页面主题兜底。
+- 个性化：`55×I_topic + 25×I_商品类型 + 10×近期同类型浏览 + 10×priority`；同类型（`product_ref.category`，如锅具）优先，不再单独奖励同商品；非个性化仅页面主题兜底。
 - 有效曝光 2 分 + 首次有效点击 20 分，两次预占（待曝光预占/已曝光待点击预占）严格满足预算上限；每 `delivery_id` 每 kind 至多一条账本；媒体分成按媒体会员 + 北京自然日 `floor(花费×70%)`。
 
 详细接口、数据库、种子与验收清单见 [DEVELOPMENT.md](DEVELOPMENT.md)、[API.md](API.md)、[ARCHITECTURE.md](ARCHITECTURE.md)。

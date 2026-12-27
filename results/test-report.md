@@ -1,6 +1,6 @@
 # 四站广告生态验收与压测记录（v2）
 
-- 执行日期：2026-12-26（Asia/Shanghai）
+- 执行日期：2026-12-27（Asia/Shanghai）
 - 环境：Node.js v24.15.0，macOS arm64，本地 Chrome headless
 - 被测版本：四站广告生态 v2（`docs/DEVELOPMENT.md` 定稿）
 - 数据：所有自动化测试使用内存 SQLite / 临时端口，不触碰 `data/`
@@ -9,7 +9,7 @@
 
 | 命令 | 结果 |
 | --- | --- |
-| `npm test` | **31 / 31 通过**：推荐/兴趣纯函数 6、HTTP 集成 18、并发场景 7 |
+| `npm test` | **33 / 33 通过**：推荐/兴趣纯函数 7、HTTP 集成 19、并发场景 7 |
 | `npm run acceptance` | **7 / 7 项通过** |
 | `npm run test:e2e` | **9 / 9 步通过**（真实 Chrome headless、1440×1000）；0 个页面脚本错误 |
 | `npm run loadtest`（400 决策 / 并发 40） | **0 错误**，预算超支 0、重复账本 0、`reconcile.consistent=true` |
@@ -18,21 +18,23 @@
 
 ## 2. 测试覆盖
 
-### 2.1 推荐/兴趣纯函数（6 项）
+### 2.1 推荐/兴趣纯函数（7 项）
 
 - 30 天窗口 + 7 天半衰期按实际 UTC 时间衰减；窗口外/未来贡献不入分
 - `S_t=max(0, 自动分 + manualWeight)`，人工权重可正可负，`I=S/(4+ΣS)`
 - `I≥0.10` 才进入个性化候选（用候选主题集合判断）
-- `70I + 15近期 + 10priority + 5同商品` 各分项正确
+- `55I主题 + 25I商品类型 + 10近期同类型 + 10priority` 各分项正确；同商品不再单独加分
+- 商品类型兴趣（`productCategoryInterestProfile`）与主题兴趣同一公式：浏览「锅具」累计同类型兴趣
 - 非个性化兜底只看 `10×priority`；同分按当日曝光更少 → campaign id
 - `profileWindowStart` 与 30 天窗口一致
 
-### 2.2 HTTP 集成（18 项）
+### 2.2 HTTP 集成（19 项）
 
 - 会员元数据：只有 `taobaobao`(ecommerce)、`bilili`、`weibobo`(media)，四个广告位，12 个商品种子
 - 管理员会员管理：查看类型/关联账号、编辑展示信息、启停
 - 同一邮箱三站同 uid=1；link 幂等；冲突 409；旧 `/api/events`、`/api/favorites/toggle` 404
 - 商品 view → 科技数码贡献 → bilili 不同页面主题（sports）下仍 personalized=true 且商品为云岚降噪耳机
+- 浏览 `一人食不粘锅` → 形成「锅具」类型兴趣 → 首屏推送同类型其他锅具「铸铁焖炖锅」，`咖啡器具` 仅同主题不同类型排后
 - 访客/无兴趣用户 non-personalized，只按页面主题，无商品兴趣理由
 - `eventId` 幂等、同用户/商品/业务日第二次 `counted:false`、事件冲突 409，数据库只有一条贡献
 - 媒体阅读不涨兴趣分；`action` 只支持 `view`；请求体 topicId 不被信任
@@ -63,8 +65,8 @@
 
 1. 三站首页独立打开（淘宝宝商品、bilili 视频、微博博图文）
 2. 同一邮箱 xiaolin 分别在三站登录
-3. 打开云岚降噪耳机详情页 → 自动浏览上报 → 显示「科技数码兴趣 +2」
-4. bilili 运动视频详情页 → 出现云岚降噪耳机广告 → 推荐理由含淘宝宝/科技数码，不含页面主题
+3. 打开云岚降噪耳机详情页 → 自动浏览上报 → 显示「科技数码」主题与「数码配件」同类型兴趣 +2
+4. bilili 运动视频详情页 → 出现云岚降噪耳机广告 → 推荐理由含淘宝宝/科技数码/同类型，不含页面主题
 5. 点击同源 `/api/ads/click/:token` → 302/跳转回淘宝宝同一商品详情
 6. 管理员报表与对账：1+ 曝光、1+ 点击、曝光费 2、点击费 20、媒体分成 15、consistent
 7. 兴趣档案可看到 `读者 #3` 的科技数码贡献与人工调整
@@ -78,13 +80,13 @@
 | 指标 | 值 |
 | --- | ---: |
 | 决策请求 | 400 |
-| 成功填充 | 175 |
+| 成功填充 | 212 |
 | 有效曝光确认 | 120 |
 | 有效点击 | 59 |
 | 错误 | 0 |
 | 账本条目 | 179（120 impression + 59 click） |
 | 账本金额 | 1420 分（曝光 240 + 点击 1180） |
-| 结束时点击预占 | 2320 分（等待归因窗口到期释放，对账已计入 reserved） |
+| 结束时点击预占 | 3060 分（等待归因窗口到期释放，对账已计入 reserved） |
 | 已确认一致 | `reconcile.consistent=true` |
 
 不变量：`noOvercommit=true`、`uniqueImpressionLedger=true`、`uniqueClickLedger=true`、`spentEqualsLedger=true`。原始汇总保存在 `results/loadtest-summary-four-site.json`（课程演示机自检，不代表生产容量）。

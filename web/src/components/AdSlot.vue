@@ -40,6 +40,7 @@ let impressionTimer: number | null = null;
 let expiryTimer: number | null = null;
 let adVisible = false;
 let impressionSent = false;
+let impressionPromise: Promise<boolean> | null = null;
 let loading = false;
 let destroyed = false;
 
@@ -94,6 +95,15 @@ async function handleAdClick(event: MouseEvent): Promise<void> {
   if (clickBusy.value || !ad.value?.deliveryToken) return;
   clickBusy.value = true;
   try {
+    // A click can arrive during the one-second exposure window. Confirm the
+    // impression first so the click is never rejected by the billing service.
+    if (!impressionNow.value) {
+      const confirmed = await confirmImpression();
+      if (!confirmed) {
+        toast('广告正在确认有效曝光，请稍候再试', 'info');
+        return;
+      }
+    }
     const result = await apiPost<{ landingUrl: string }>(props.site, '/api/ads/clicks', {
       deliveryToken: ad.value.deliveryToken,
     });
@@ -135,23 +145,33 @@ function setupImpressionTracking(): void {
   document.addEventListener('visibilitychange', onVisibilityChange);
 }
 
-async function confirmImpression(): Promise<void> {
-  if (!ad.value?.deliveryToken || impressionSent) return;
-  if (!adVisible || document.visibilityState !== 'visible') return;
+async function confirmImpression(): Promise<boolean> {
+  if (!ad.value?.deliveryToken) return impressionNow.value;
+  if (impressionNow.value) return true;
+  if (impressionPromise) return impressionPromise;
+  if (!adVisible || document.visibilityState !== 'visible') return false;
   impressionSent = true;
-  try {
-    await apiPost(props.site, '/api/ads/impressions', { deliveryToken: ad.value.deliveryToken });
-    impressionNow.value = true;
-    teardownImpression();
-  } catch (err) {
-    teardownImpression();
-    if (err && typeof err === 'object' && 'code' in err && (err as any).code === 'DELIVERY_EXPIRED') {
-      stage.value = 'expired';
-    } else {
-      impressionSent = false;
-      // A network hiccup does not remove content; leave the ad visible but do not spin forever.
+  const pending = (async () => {
+    try {
+      await apiPost(props.site, '/api/ads/impressions', { deliveryToken: ad.value!.deliveryToken });
+      impressionNow.value = true;
+      teardownImpression();
+      return true;
+    } catch (err) {
+      teardownImpression();
+      if (err && typeof err === 'object' && 'code' in err && (err as any).code === 'DELIVERY_EXPIRED') {
+        stage.value = 'expired';
+      } else {
+        impressionSent = false;
+        // A network hiccup does not remove content; leave the ad visible but do not spin forever.
+      }
+      return false;
+    } finally {
+      impressionPromise = null;
     }
-  }
+  })();
+  impressionPromise = pending;
+  return pending;
 }
 
 function scheduleExpiry(): void {
@@ -522,10 +542,10 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'bilili' ? '
 }
 
 .ad-card--taobaobao {
-  border-radius: 6px 18px 18px 6px;
-  background: var(--surface);
-  border-color: var(--line-strong);
-  box-shadow: inset 8px 0 0 var(--accent-soft), var(--shadow);
+  border-radius: 12px;
+  background: #ffffff;
+  border-color: #eeeeee;
+  box-shadow: 0 12px 32px -24px rgba(255, 80, 0, 0.4);
 }
 
 .ad-card--taobaobao::before {
@@ -534,36 +554,31 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'bilili' ? '
   top: 0;
   bottom: 0;
   left: 0;
-  width: 6px;
-  border-radius: 6px 0 0 6px;
+  width: 4px;
+  border-radius: 12px 0 0 12px;
   background: var(--accent);
 }
 
 .ad-card--weibobo {
-  border-right: 0;
-  border-left: 0;
-  border-radius: 0;
-  background: var(--surface-2);
-  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #eeeeee;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.025);
 }
 
 .ad-card--weibobo::before {
-  content: "";
-  position: absolute;
-  top: -1px;
-  bottom: -1px;
-  left: 0;
-  width: 4px;
-  background: var(--accent);
+  display: none;
 }
 
 .ad-card--bilili {
-  border-color: rgba(79, 209, 197, 0.27);
-  background:
-    radial-gradient(circle at 92% 8%, rgba(79, 209, 197, 0.14), transparent 36%),
-    var(--surface);
-  box-shadow: var(--shadow);
-  border-radius: 22px;
+  grid-template-columns: 230px minmax(0, 1fr);
+  border-color: #e3e5e7;
+  background: #ffffff;
+  box-shadow: none;
+  border-radius: 8px;
 }
 
 .ad-card--footer {
@@ -592,7 +607,33 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'bilili' ? '
 }
 
 .ad-card--weibobo .ad-media {
-  border-radius: 0;
+  order: 2;
+  min-height: 0;
+  margin: 0 19px 17px;
+  border-radius: 8px;
+}
+
+.ad-card--weibobo .ad-media img {
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  object-fit: cover;
+}
+
+.ad-card--weibobo .ad-content {
+  order: 1;
+  padding: 17px 19px 8px;
+}
+
+.ad-card--bilili .ad-media {
+  min-height: 188px;
+  border-radius: 8px 0 0 8px;
+}
+
+.ad-card--bilili .ad-media img {
+  min-height: 188px;
+  padding: 0;
+  object-fit: cover;
 }
 
 .ad-content {
@@ -630,6 +671,11 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'bilili' ? '
 .ad-card--bilili .ad-label {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+.ad-card--taobaobao .ad-label {
+  background: var(--accent);
+  color: #ffffff;
 }
 
 .ad-advertiser {
@@ -724,6 +770,47 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'bilili' ? '
   color: var(--ink);
 }
 
+.ad-card--taobaobao .ad-title,
+.ad-card--weibobo .ad-title,
+.ad-card--bilili .ad-title {
+  font-family: var(--font-sans);
+}
+
+.ad-card--weibobo .ad-title {
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.ad-card--bilili .ad-title {
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.ad-card--weibobo .ad-main {
+  margin-top: 8px;
+}
+
+.ad-card--taobaobao .ad-cta {
+  border-bottom: 0;
+  padding: 6px 12px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.ad-card--bilili .ad-cta {
+  padding: 6px 12px;
+  border-bottom: 0;
+  border-radius: 5px;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.ad-card--weibobo .ad-cta {
+  border-bottom: 0;
+  padding: 5px 0;
+}
+
 .ad-body {
   margin-top: 8px;
   color: var(--ink-soft);
@@ -769,6 +856,14 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'bilili' ? '
 
 .ad-card--bilili .ad-visible-mark {
   color: var(--accent);
+}
+
+.ad-slot--weibobo {
+  margin: 12px 0 0;
+}
+
+.ad-slot--bilili {
+  margin: 18px 0;
 }
 
 .ad-notice {
@@ -1076,6 +1171,25 @@ const siteLabel = computed(() => ad.value?.label || (props.site === 'bilili' ? '
   .ad-footnote {
     flex-direction: column;
     gap: 3px;
+  }
+}
+
+@media (max-width: 780px) {
+  .ad-card--bilili .ad-media {
+    min-height: 190px;
+    max-height: 240px;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .ad-card--weibobo .ad-media {
+    min-height: 0;
+    max-height: none;
+    margin: 0 16px 15px;
+    border-radius: 8px;
+  }
+
+  .ad-card--weibobo .ad-media img {
+    min-height: 0;
   }
 }
 </style>

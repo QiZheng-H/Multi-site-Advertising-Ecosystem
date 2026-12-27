@@ -39,8 +39,8 @@
 | `topic_mappings` | 媒体分类 → 主题映射（后台可改） |
 | `content_ref` | 媒体内容上下文（`content_type` ∈ `video|post`，按 `member_id` 归属）；只作页面主题，不计广告兴趣 |
 | `product_ref` | 淘宝宝商品最小快照：`product_id`、名称、分类、`topic_id`、价格、图片、`landing_url`、`status`、`synced_at`；广告计划只能绑定它 |
-| `product_view_events` | 每次商品浏览原始事件：`event_id` 幂等、`uid`、`consent_version`、`product_id`、`topic_id`、`occurred_at`、`business_date`、`counted`、`reason` |
-| `interest_contributions` | 仅商品浏览计分贡献：`dedupe_key`（用户/商品/业务日/授权版本）、`uid`、`consent_version`、`member_id`、`product_id`、`topic_id`、`amount`、`business_date`、`occurred_at` |
+| `product_view_events` | 每次商品浏览原始事件：`event_id` 幂等、`uid`、`consent_version`、`product_id`、`topic_id`、`category`（商品类型快照）、`occurred_at`、`business_date`、`counted`、`reason` |
+| `interest_contributions` | 仅商品浏览计分贡献：`dedupe_key`（用户/商品/业务日/授权版本）、`uid`、`consent_version`、`member_id`、`product_id`、`topic_id`、`category`（商品类型快照）、`amount`、`business_date`、`occurred_at` |
 | `interest_manual_adjustments` | `(uid, topic_id)` 人工权重、note、updated_by/at |
 | `interest_admin_log` | 管理员调整/重置/清除历史审计：操作人、时间、前后值、原因 |
 | `global_users`、`identity_map`、`user_prefs` | 全局 uid（邮箱哈希）、会员站点本地账号映射、个性化开关与 `consent_version` |
@@ -82,9 +82,11 @@ I_t = S_t / (4 + Σ_k S_k)
 
 - `amount = PRODUCT_VIEW_WEIGHT`（默认 2）；`I_t ∈ [0,1)`；`INTEREST_THRESHOLD=0.10`。
 - 资格去重：同一 uid、同一 product_id、同一 `business_date`（Asia/Shanghai）只计一条贡献；`eventId` 全局幂等；旧 `consent_version` 返回 409。
-- **个性化模式**：用户已登录、个性化开启，并且候选广告主题中存在 `I_t≥0.10`；得分：
-  `70×I_campaignTopic + 15×recentTopic(24h 计数浏览) + 10×priority + 5×sameProductViewed(24h)`。
-  - 页面主题不进入个性化得分；只有达到门槛的主题才能成为个性化候选。
+- **同类型（商品类型 / 品类）兴趣**：`ads_003_product_type_interest` 在浏览事件与兴趣贡献上保存当时的 `product_ref.category` 快照（如 `锅具`）。按完全相同的 30 天窗口、7 天半衰期与 `I = S / (4 + ΣS)` 公式单独累计每个类型的 `S_c / I_c`。浏览 `一人食不粘锅`（`food / 锅具`）后，`锅具` 下的 `铸铁焖炖锅`、`轻量不粘煎锅`、`陶瓷奶锅` 都是同类型候选，而不只是已浏览的那一件。
+- **个性化模式**：用户已登录、个性化开启，并且候选的主题兴趣或商品类型兴趣 `≥0.10`；得分：
+  `55×I_campaignTopic + 25×I_campaignProductCategory + 10×recentCategory(24h 类型计数浏览) + 10×priority`。
+  - **不再有 `sameProductViewed` 加分**：同类型商品共享类型兴趣与近期类型浏览，因此其他锅具可以与已浏览的不粘锅公平竞争，并可能因优先级/当日曝光胜出。
+  - 页面主题不进入个性化得分；主题或类型任一达到门槛即可成为个性化候选；候选、决策日志与实验室响应带 `category` / `productCategory`。
   - 同分排序：当日已确认曝光更少 → campaign id 更小。
 - **非个性化兜底**：访客、关闭个性化、或没有达到门槛的兴趣；只保留 `topic_id == 页面 content_ref.topic_id` 的广告，按 platform priority（`10×priority` 用于排序结构）、当日曝光更少、campaign id 排序；响应 `personalized:false`，理由只写页面主题匹配。
 - 媒体阅读/播放、收藏、页面主题、曝光/点击都不产生广告兴趣贡献。
