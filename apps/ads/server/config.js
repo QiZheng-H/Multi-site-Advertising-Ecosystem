@@ -4,6 +4,7 @@ import {
   CONTENT_SITE_IDS,
   DEFAULT_MEMBER_BASE_URLS,
   DEV_EMAIL_HASH_SECRET,
+  DEV_REVIEW_CALLBACK_SECRET,
   DEV_SITE_KEYS,
 } from '../../../packages/core/defaults.js';
 import { PERSONALIZED_WEIGHTS } from '../../../packages/core/domain/recommendation.js';
@@ -79,6 +80,16 @@ export function loadConfig(overrides = {}) {
     ),
     emailHashSecret:
       overrides.emailHashSecret ?? process.env.EMAIL_HASH_SECRET ?? DEV_EMAIL_HASH_SECRET,
+    reviewCallbackSecret:
+      overrides.reviewCallbackSecret ??
+      process.env.ADS_REVIEW_CALLBACK_SECRET ??
+      DEV_REVIEW_CALLBACK_SECRET,
+    reviewCallbackIntervalMs:
+      overrides.reviewCallbackIntervalMs ?? intEnv('ADS_REVIEW_CALLBACK_INTERVAL_MS', 5000),
+    reviewCallbackTimeoutMs:
+      overrides.reviewCallbackTimeoutMs ?? intEnv('ADS_REVIEW_CALLBACK_TIMEOUT_MS', 2000),
+    reviewCallbackRetryMs:
+      overrides.reviewCallbackRetryMs ?? intEnv('ADS_REVIEW_CALLBACK_RETRY_MS', 5000),
     siteKeys,
     memberBaseUrls: { ...memberBaseUrlsFromEnv(), ...(overrides.memberBaseUrls || {}) },
     impressionPriceCents,
@@ -90,7 +101,7 @@ export function loadConfig(overrides = {}) {
     contentSyncIntervalMs: overrides.contentSyncIntervalMs ?? intEnv('CONTENT_SYNC_INTERVAL_MS', 30000),
     mediaSharePercent: overrides.mediaSharePercent ?? mediaSharePercentFromEnv(),
     mediaShareRate: overrides.mediaSharePercent ?? mediaSharePercentFromEnv(),
-    ruleVersion: 'product-interest-v1',
+    ruleVersion: 'product-interest-v2',
     interestWindowDays: overrides.interestWindowDays ?? intEnv('INTEREST_WINDOW_DAYS', 30),
     interestHalfLifeDays: overrides.interestHalfLifeDays ?? numberEnv('INTEREST_HALF_LIFE_DAYS', 7),
     interestThreshold: overrides.interestThreshold ?? numberEnv('INTEREST_THRESHOLD', 0.1),

@@ -13,14 +13,17 @@ function contentRoutes(site: ContentSite): RouteRecordRaw[] {
       { path: 'merchant', component: () => import('./sites/taobaobao/TaobaoMerchant.vue'), meta: { title: '商家后台 · 淘宝宝' } },
     ];
   }
+  if (site === 'bilili') {
+    return [
+      { path: '', component: () => import('./sites/media/BililiHome.vue'), meta: { title: 'bilili · 视频首页' } },
+      { path: 'topic/:topicId', component: () => import('./sites/media/BililiHome.vue'), meta: { title: '视频频道 · bilili' } },
+      { path: 'video/:contentId', component: () => import('./sites/media/BililiVideo.vue'), meta: { title: '视频播放 · bilili' } },
+    ];
+  }
   return [
-    { path: '', component: () => import('./sites/media/MediaHome.vue'), meta: { title: SITE_CONFIG[site].fullName } },
-    { path: 'topic/:topicId', component: () => import('./sites/media/MediaHome.vue'), meta: { title: `主题 · ${SITE_CONFIG[site].name}` } },
-    {
-      path: site === 'bilili' ? 'video/:contentId' : 'post/:contentId',
-      component: () => import('./sites/media/MediaDetail.vue'),
-      meta: { title: `详情 · ${SITE_CONFIG[site].name}` },
-    },
+    { path: '', component: () => import('./sites/media/WeiboHome.vue'), meta: { title: '微博博 · 图文首页' } },
+    { path: 'topic/:topicId', component: () => import('./sites/media/WeiboHome.vue'), meta: { title: `微博频道 · ${SITE_CONFIG[site].name}` } },
+    { path: 'post/:contentId', component: () => import('./sites/media/WeiboPost.vue'), meta: { title: '微博正文 · 微博博' } },
   ];
 }
 
@@ -55,6 +58,38 @@ export function createContentRouter(site: ContentSite) {
       meta: { context: site },
       children: contentRoutes(site).map((route) => ({ ...route, meta: { ...route.meta, context: site } })),
     },
+    ...(site === 'taobaobao'
+      ? [
+          {
+            path: '/admin',
+            component: () => import('./sites/taobaobao/TaobaoAdmin.vue'),
+            meta: { context: site, title: '电商管理后台 · 淘宝宝' },
+            redirect: '/admin/overview',
+            children: [
+              {
+                path: 'overview',
+                component: () => import('./sites/taobaobao/admin/AdminOverview.vue'),
+                meta: { context: site, title: '管理概览 · 淘宝宝', adminTitle: '管理概览' },
+              },
+              {
+                path: 'users',
+                component: () => import('./sites/taobaobao/admin/AdminUsers.vue'),
+                meta: { context: site, title: '账号管理 · 淘宝宝', adminTitle: '账号管理' },
+              },
+              {
+                path: 'products',
+                component: () => import('./sites/taobaobao/admin/AdminProducts.vue'),
+                meta: { context: site, title: '商品管理 · 淘宝宝', adminTitle: '商品管理' },
+              },
+              {
+                path: 'logs',
+                component: () => import('./sites/taobaobao/admin/AdminLogs.vue'),
+                meta: { context: site, title: '管理日志 · 淘宝宝', adminTitle: '管理日志' },
+              },
+            ],
+          },
+        ]
+      : []),
     {
       path: '/:pathMatch(.*)*',
       component: () => import('./components/NotFound.vue'),
@@ -71,6 +106,16 @@ export function createContentRouter(site: ContentSite) {
     },
   });
   installContentGuard(router, site);
+  if (site === 'taobaobao') {
+    router.beforeEach((to) => {
+      if (!to.path.startsWith('/admin')) return true;
+      const session = currentSession('taobaobao');
+      if (!session?.user) {
+        return { path: '/login', query: { redirect: to.fullPath } };
+      }
+      return true;
+    });
+  }
   afterEachTitle(router);
   return router;
 }
@@ -96,19 +141,9 @@ export function createAdsRouter() {
           meta: { title: '计划与素材', roles: ['admin', 'advertiser'] },
         },
         {
-          path: 'campaigns/new',
-          component: () => import('./admin/CampaignForm.vue'),
-          meta: { title: '新建投放计划', roles: ['advertiser'] },
-        },
-        {
           path: 'campaigns/:campaignId',
           component: () => import('./admin/CampaignDetail.vue'),
           meta: { title: '计划详情', roles: ['admin', 'advertiser'] },
-        },
-        {
-          path: 'campaigns/:campaignId/edit',
-          component: () => import('./admin/CampaignForm.vue'),
-          meta: { title: '编辑投放计划', roles: ['advertiser'] },
         },
         {
           path: 'reviews',

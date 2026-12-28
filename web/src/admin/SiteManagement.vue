@@ -427,7 +427,7 @@ onBeforeUnmount(() => {
                 <div class="modal-eyebrow">{{ modalMode === 'create' ? 'NEW SLOT' : 'EDIT SLOT' }}</div>
                 <h2>{{ modalMode === 'create' ? '登记广告位' : '编辑广告位' }}</h2>
                 <p v-if="modalMode === 'edit'">广告位编号：{{ editingSlotId }}</p>
-                <p v-else>编号由平台自动发放，登记后即可在广告主创建计划时选择。</p>
+                <p v-else>编号由平台自动发放，登记后即可在淘宝宝商家创建广告时选择。</p>
               </div>
               <button type="button" class="modal-close" aria-label="关闭" @click="closeModal">×</button>
             </div>

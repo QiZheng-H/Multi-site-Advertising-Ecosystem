@@ -18,6 +18,7 @@ function serializeProduct(row) {
     syncStatus: row.sync_status,
     syncError: row.sync_error || null,
     syncedAt: row.synced_at || null,
+    ownerUserId: row.owner_user_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -86,6 +87,10 @@ export function createCatalogService({ db, config, now }) {
       where.push('p.category = ?');
       params.push(String(filters.category));
     }
+    if (filters.ownerUserId !== undefined && filters.ownerUserId !== null) {
+      where.push('p.owner_user_id = ?');
+      params.push(Number(filters.ownerUserId));
+    }
     if (filters.q) {
       where.push('(p.name LIKE ? OR p.description LIKE ?)');
       const q = `%${filters.q}%`;
@@ -129,7 +134,7 @@ export function createCatalogService({ db, config, now }) {
     return { name, category, topicId, description, priceCents, imageUrl, status };
   }
 
-  function createProduct(input = {}) {
+  function createProduct(input = {}, ownerUserId = null) {
     const data = normalizeInput(input);
     const nowIso = now().toISOString();
     let productId;
@@ -144,8 +149,9 @@ export function createCatalogService({ db, config, now }) {
     transaction(db, () => {
       db.prepare(
         `INSERT INTO products (product_id, name, category, topic_id, description, price_cents, image_url,
-                               detail_path, status, sync_status, sync_error, synced_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'failed', '尚未同步到广告平台', NULL, ?, ?)`,
+                               detail_path, status, sync_status, sync_error, synced_at, owner_user_id,
+                               created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'failed', '尚未同步到广告平台', NULL, ?, ?, ?)`,
       ).run(
         productId,
         data.name,
@@ -156,6 +162,7 @@ export function createCatalogService({ db, config, now }) {
         data.imageUrl,
         `/products/${productId}`,
         data.status,
+        ownerUserId,
         nowIso,
         nowIso,
       );

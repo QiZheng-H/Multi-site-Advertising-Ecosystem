@@ -1,6 +1,15 @@
-import { MERCHANT_USERS, PRODUCTS, READERS, TOPICS } from '../demo-data/seed-data.js';
+import {
+  MERCHANT_USERS,
+  PRODUCTS,
+  READERS,
+  SEED_CAMPAIGN_PLAN,
+  SHOP_ADMIN_USERS,
+  SLOTS,
+  TOPICS,
+} from '../demo-data/seed-data.js';
 import { hashPassword, normalizeEmail } from '../core/security.js';
 import { transaction } from './db.js';
+import { addDaysToDate, businessDateOf, endOfBeijingDay, startOfBeijingDay } from '../core/time.js';
 
 const SITE_META = {
   id: 'taobaobao',
@@ -24,7 +33,15 @@ function randomProductId() {
 export function seedDatabase(db, { now = new Date(), reset = false } = {}) {
   if (reset) clearAllData(db);
   if (db.prepare('SELECT COUNT(*) AS c FROM users').get().c > 0) {
-    return { seeded: false, reason: 'already-seeded' };
+    // Databases created before the e-commerce admin role existed are migrated
+    // in place and receive the demo administrator on the next seed check.
+    const ensuredAdmins = ensureShopAdminAccounts(db, { now });
+    const ensuredCampaigns = ensureMerchantCampaigns(db, { now });
+    return {
+      seeded: false,
+      reason: 'already-seeded',
+      ensured: { admins: ensuredAdmins, campaigns: ensuredCampaigns },
+    };
   }
   const nowIso = now.toISOString();
   const passwordCache = new Map();
@@ -49,6 +66,7 @@ export function seedDatabase(db, { now = new Date(), reset = false } = {}) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', 'synced', NULL, ?, ?, ?)`,
     );
     for (const product of PRODUCTS) {
+      const createdAt = new Date(now.getTime() - (product.createdDaysAgo ?? 1) * 24 * 60 * 60 * 1000).toISOString();
       insertProduct.run(
         product.productId,
         product.name,
@@ -59,7 +77,7 @@ export function seedDatabase(db, { now = new Date(), reset = false } = {}) {
         product.imagePath,
         `/products/${product.productId}`,
         nowIso,
-        nowIso,
+        createdAt,
         nowIso,
       );
       productCount += 1;
@@ -86,15 +104,113 @@ export function seedDatabase(db, { now = new Date(), reset = false } = {}) {
       insertUser.run(normalizeEmail(user.email), hash, user.displayName, 'merchant', null, nowIso);
       userCount += 1;
     }
+    for (const user of SHOP_ADMIN_USERS) {
+      let hash = passwordCache.get(user.password);
+      if (!hash) {
+        hash = hashPassword(user.password);
+        passwordCache.set(user.password, hash);
+      }
+      insertUser.run(normalizeEmail(user.email), hash, user.displayName, 'admin', null, nowIso);
+      userCount += 1;
+    }
+    // Seed products belong to the demo merchant. Products created by a
+    // merchant account record that account as their owner.
+    const owner = db
+      .prepare("SELECT local_user_id FROM users WHERE role = 'merchant' ORDER BY local_user_id LIMIT 1")
+      .get();
+    if (owner) {
+      db.prepare('UPDATE products SET owner_user_id = ? WHERE owner_user_id IS NULL').run(owner.local_user_id);
+    }
+    ensureMerchantCampaigns(db, { now, ownerUserId: owner?.local_user_id });
   });
-  return { seeded: true, summary: { users: userCount, products: productCount, topics: TOPICS.length } };
+  return {
+    seeded: true,
+    summary: { users: userCount, products: productCount, topics: TOPICS.length, admins: SHOP_ADMIN_USERS.length },
+  };
+}
+
+/** Add the local demo administrator to an existing Taobaobao database if absent. */
+export function ensureShopAdminAccounts(db, { now = new Date() } = {}) {
+  let inserted = 0;
+  const nowIso = now.toISOString();
+  for (const user of SHOP_ADMIN_USERS) {
+    const email = normalizeEmail(user.email);
+    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) continue;
+    db.prepare(
+      `INSERT INTO users (email, password_hash, display_name, role, global_uid, status, created_at)
+       VALUES (?, ?, ?, 'admin', NULL, 'active', ?)`,
+    ).run(email, hashPassword(user.password), user.displayName, nowIso);
+    inserted += 1;
+  }
+  return inserted;
+}
+
+/**
+ * Backfill the ecommerce-side ledger for the seeded plans. This runs only
+ * when the local ledger is empty, so existing databases can migrate from the
+ * old "ads directly owns the only copy" implementation without losing the 30
+ * demo plans. Platform ids align with the deterministic seed order.
+ */
+export function ensureMerchantCampaigns(db, { now = new Date(), ownerUserId = null } = {}) {
+  const existing = db.prepare('SELECT COUNT(*) AS c FROM merchant_campaigns').get().c;
+  if (existing > 0) return 0;
+  const owner =
+    ownerUserId ??
+    db.prepare("SELECT local_user_id FROM users WHERE role = 'merchant' ORDER BY local_user_id LIMIT 1").get()
+      ?.local_user_id;
+  if (!owner) return 0;
+  const productById = new Map(PRODUCTS.map((product) => [product.productId, product]));
+  const nowIso = now.toISOString();
+  const today = businessDateOf(now);
+  const startAt = startOfBeijingDay(today).toISOString();
+  const endAt = endOfBeijingDay(addDaysToDate(today, 30)).toISOString();
+  const insert = db.prepare(
+    `INSERT INTO merchant_campaigns
+      (owner_user_id, platform_campaign_id, name, product_id, topic_id, start_at, end_at,
+       total_budget_cents, frequency_per_day, priority, creatives_json, review_status,
+       submitted_at, approved_at, platform_updated_at, platform_review_revision, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+  );
+  let inserted = 0;
+  for (const [index, plan] of SEED_CAMPAIGN_PLAN.entries()) {
+    const product = productById.get(plan.productId);
+    if (!product) continue;
+    const creatives = SLOTS.map((slot) => ({
+      slotId: slot.id,
+      title: product.name,
+      body: product.description.slice(0, 140),
+      ctaText: '去淘宝宝看看',
+      imageUrl: product.imagePath,
+    }));
+    insert.run(
+      owner,
+      index + 1,
+      `${product.name} · 商品推广`,
+      product.productId,
+      product.topicId,
+      startAt,
+      endAt,
+      plan.totalBudgetCents,
+      plan.frequencyPerDay,
+      plan.priority,
+      JSON.stringify(creatives),
+      plan.reviewStatus,
+      plan.reviewStatus === 'DRAFT' ? null : nowIso,
+      plan.reviewStatus === 'APPROVED' ? nowIso : null,
+      nowIso,
+      nowIso,
+      nowIso,
+    );
+    inserted += 1;
+  }
+  return inserted;
 }
 
 export function clearAllData(db) {
   db.exec('PRAGMA foreign_keys = OFF;');
   try {
     db.exec('BEGIN IMMEDIATE;');
-    for (const table of ['sessions', 'products', 'users', 'topics', 'site_meta']) {
+    for (const table of ['merchant_campaigns', 'admin_audit_logs', 'sessions', 'products', 'users', 'topics', 'site_meta']) {
       try {
         db.exec(`DELETE FROM ${table};`);
       } catch {

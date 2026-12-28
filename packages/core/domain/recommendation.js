@@ -14,10 +14,10 @@ export function profileWindowStart(todayDate, windowDays = 30) {
   return addDaysToDate(todayDate, -(windowDays - 1));
 }
 export const PERSONALIZED_WEIGHTS = Object.freeze({
-  interest: 70,
-  recent: 15,
+  interest: 55,
+  categoryInterest: 25,
+  recentCategory: 10,
   priority: 10,
-  sameProduct: 5,
 });
 
 /**
@@ -82,6 +82,39 @@ export function interestOf(profile, topicId) {
   return profile?.topics?.[topicId]?.interest ?? 0;
 }
 
+/**
+ * Same-type (商品类型 / 品类) interest profile.
+ *
+ * A product's `category` is its fine-grained type, e.g. 「锅具」 covers the
+ * non-stick pan as well as the cast-iron pot. It uses exactly the same decay
+ * formula as topic interest, so browsing one non-stick pan raises the 锅具
+ * type interest and makes every other pot a same-type candidate.
+ */
+export function productCategoryInterestProfile({
+  contributions = [],
+  nowMs = Date.now(),
+  windowDays = 30,
+  halfLifeDays = 7,
+} = {}) {
+  const typeContributions = [];
+  for (const contribution of contributions) {
+    const category = contribution?.category;
+    if (typeof category !== 'string' || !category.trim()) continue;
+    typeContributions.push({ ...contribution, topicId: category });
+  }
+  const profile = productInterestProfile({
+    contributions: typeContributions,
+    nowMs,
+    windowDays,
+    halfLifeDays,
+  });
+  return { ...profile, categories: profile.topics };
+}
+
+export function categoryInterestOf(profile, category) {
+  return profile?.categories?.[category]?.interest ?? 0;
+}
+
 /** Whether any candidate topic clears the personalization threshold. */
 export function hasPersonalizedCandidate(profile, threshold, candidateTopicIds) {
   for (const topicId of candidateTopicIds) {
@@ -90,22 +123,34 @@ export function hasPersonalizedCandidate(profile, threshold, candidateTopicIds) 
   return false;
 }
 
-/** Personalized score: 70·I + 15·recentTopic + 10·priority + 5·sameProductViewed. */
-export function scorePersonalized({ interest, recentTopic, priority, sameProductViewed, weights = PERSONALIZED_WEIGHTS }) {
+/**
+ * Personalized score:
+ *   55·I(广告主题) + 25·I(广告商品类型) + 10·recentCategory(24h) + 10·priority
+ *
+ * The exact product the user viewed gets no special bonus any more: same-type
+ * products share the type-interest term, so other cookware can win.
+ */
+export function scorePersonalized({
+  interest,
+  categoryInterest = 0,
+  recentCategory = false,
+  priority,
+  weights = PERSONALIZED_WEIGHTS,
+}) {
   const interestPoints = weights.interest * interest;
-  const recentPoints = weights.recent * (recentTopic ? 1 : 0);
+  const categoryInterestPoints = weights.categoryInterest * categoryInterest;
+  const recentCategoryPoints = weights.recentCategory * (recentCategory ? 1 : 0);
   const priorityPoints = weights.priority * priority;
-  const sameProductPoints = weights.sameProduct * (sameProductViewed ? 1 : 0);
   return {
-    total: interestPoints + recentPoints + priorityPoints + sameProductPoints,
+    total: interestPoints + categoryInterestPoints + recentCategoryPoints + priorityPoints,
     interest,
     interestPoints,
-    recentTopic: Boolean(recentTopic),
-    recentPoints,
+    categoryInterest,
+    categoryInterestPoints,
+    recentCategory: Boolean(recentCategory),
+    recentCategoryPoints,
     priority,
     priorityPoints,
-    sameProductViewed: Boolean(sameProductViewed),
-    sameProductPoints,
   };
 }
 
@@ -115,12 +160,12 @@ export function scoreFallback({ priority, weights = PERSONALIZED_WEIGHTS }) {
     total: weights.priority * priority,
     interest: 0,
     interestPoints: 0,
-    recentTopic: false,
-    recentPoints: 0,
+    categoryInterest: 0,
+    categoryInterestPoints: 0,
+    recentCategory: false,
+    recentCategoryPoints: 0,
     priority,
     priorityPoints: weights.priority * priority,
-    sameProductViewed: false,
-    sameProductPoints: 0,
   };
 }
 
@@ -141,16 +186,14 @@ export function rankCandidates(candidates) {
 /** Score an already-normalized candidate. Kept small for both services and tests. */
 export function scoreCandidate({
   personalized,
-  topicId,
   topicInterest,
-  recentTopic,
+  categoryInterest = 0,
+  recentCategory = false,
   priority,
-  sameProductViewed,
-  pageTopic,
   weights = PERSONALIZED_WEIGHTS,
 }) {
   if (personalized) {
-    return scorePersonalized({ interest: topicInterest, recentTopic, priority, sameProductViewed, weights });
+    return scorePersonalized({ interest: topicInterest, categoryInterest, recentCategory, priority, weights });
   }
   return scoreFallback({ priority, weights });
 }

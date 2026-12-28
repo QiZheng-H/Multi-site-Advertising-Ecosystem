@@ -63,6 +63,7 @@ export function seedDatabase(db, { siteId, now = new Date(), reset = false } = {
         publishedAt,
         ...(item.type === 'video' ? { durationSeconds: item.durationSeconds || 0, uploader: item.author } : {}),
       };
+      const coverUrl = item.coverPath || `/media/covers/${item.id}.svg`;
       insertContent.run(
         item.id,
         item.type,
@@ -72,7 +73,7 @@ export function seedDatabase(db, { siteId, now = new Date(), reset = false } = {
         item.topicId,
         item.summary,
         item.body,
-        `/media/covers/${item.id}.svg`,
+        coverUrl,
         JSON.stringify(meta),
         nowIso,
       );

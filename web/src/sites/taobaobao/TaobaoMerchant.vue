@@ -3,12 +3,13 @@ import { computed, reactive, ref, watch } from 'vue';
 import { apiGet, apiPost, apiPut, errorMessage } from '../../lib/api';
 import { authStore } from '../../lib/auth';
 import { addDays, formatCents, formatDateTime, todayBeijing } from '../../lib/format';
-import { adsUrl, TOPIC_LABELS } from '../../lib/siteConfig';
+import { TOPIC_LABELS } from '../../lib/siteConfig';
 import { toast } from '../../lib/toast';
 import type { ProductInfo, SlotInfo } from '../../types';
 
 interface CampaignItem {
   id: number;
+  platformCampaignId?: number | null;
   name: string;
   productId: string;
   productName: string;
@@ -25,6 +26,10 @@ interface CampaignItem {
   startAt: string;
   endAt: string;
   rejectionNote?: string | null;
+  pushError?: string | null;
+  platformUpdatedAt?: string | null;
+  reviewRevision?: number;
+  syncState?: string;
   creatives?: { slotId: string; title: string; body: string; ctaText: string; imageUrl: string }[];
 }
 
@@ -225,14 +230,21 @@ async function submitPromo(submitAfter: boolean): Promise<void> {
       })),
     };
     const created = await apiPost<CampaignItem>('taobaobao', '/api/merchant/campaigns', body);
+    let submitted = false;
     if (submitAfter) {
-      await apiPost('taobaobao', `/api/merchant/campaigns/${created.id}/submit`, {});
-      toast('商品广告已创建并提交审核，等待广告平台管理员审核', 'success');
+      try {
+        await apiPost('taobaobao', `/api/merchant/campaigns/${created.id}/submit`, {});
+        submitted = true;
+        toast('广告已由淘宝宝统一推送至知投广告平台，等待平台审核', 'success');
+      } catch (err) {
+        toast(`广告已保存在淘宝宝，但推送平台失败：${errorMessage(err)}。请在“我的广告”中重试推送。`, 'error');
+      }
     } else {
-      toast('商品广告草稿已保存', 'success');
+      toast('广告草稿已保存在淘宝宝电商系统', 'success');
     }
     promo.productId = '';
     await loadCampaigns();
+    if (submitAfter && !submitted) tab.value = 'campaigns';
   } catch (err) {
     toast(errorMessage(err), 'error');
   } finally {
@@ -243,7 +255,9 @@ async function submitPromo(submitAfter: boolean): Promise<void> {
 async function submitCampaign(campaign: CampaignItem): Promise<void> {
   try {
     await apiPost('taobaobao', `/api/merchant/campaigns/${campaign.id}/submit`, {});
-    toast('已提交审核', 'success');
+    toast(campaign.reviewStatus === 'PUSH_FAILED'
+      ? '淘宝宝电商系统已重新推送，等待知投广告平台审核'
+      : '淘宝宝电商系统已统一推送，等待知投广告平台审核', 'success');
     await loadCampaigns();
   } catch (err) {
     toast(errorMessage(err), 'error');
@@ -251,7 +265,7 @@ async function submitCampaign(campaign: CampaignItem): Promise<void> {
 }
 
 function statusLabel(campaign: CampaignItem): string {
-  return campaign.effectiveStatusLabel || campaign.effectiveStatus;
+  return campaign.effectiveStatusLabel || campaign.reviewStatusLabel || campaign.effectiveStatus;
 }
 </script>
 
@@ -260,8 +274,8 @@ function statusLabel(campaign: CampaignItem): string {
     <template v-if="!isMerchant">
       <section class="merchant-gate">
         <div class="gate-eyebrow">淘宝宝 · 商家后台</div>
-        <h1>商家操作员登录</h1>
-        <p>商家账号是淘宝宝本地账号，用于管理商品、同步商品快照并创建商品广告；它不是知投广告平台后台的广告投放商账号。</p>
+        <h1>电商商家登录</h1>
+        <p>电商商家只需登录淘宝宝本地账号，即可管理商品并在淘宝宝创建广告。广告由淘宝宝电商系统统一推送知投广告平台审核，商家无需注册或登录广告平台。</p>
         <div class="gate-account">
           <span>演示商家</span>
           <strong>merchant@taobaobao.test</strong>
@@ -277,7 +291,7 @@ function statusLabel(campaign: CampaignItem): string {
         <div>
           <div class="merchant-eyebrow">淘宝宝 · 本地商家后台</div>
           <h1>商品与推广</h1>
-          <p>{{ user?.displayName }} · 商品保存在淘宝宝本地库，广告计划与数据由知投广告平台管理。</p>
+          <p>{{ user?.displayName }} · 广告草稿保存在淘宝宝，提交后由淘宝宝电商系统统一推送知投广告平台审核，审核结果自动回传。</p>
         </div>
         <div class="merchant-stats">
           <div><span>在售商品</span><strong>{{ productStatuses.active }}</strong></div>
@@ -288,7 +302,7 @@ function statusLabel(campaign: CampaignItem): string {
 
       <div class="merchant-tabs">
         <button type="button" :class="{ 'is-active': tab === 'products' }" @click="tab = 'products'">商品管理</button>
-        <button type="button" :class="{ 'is-active': tab === 'campaigns' }" @click="tab = 'campaigns'">商品广告</button>
+        <button type="button" :class="{ 'is-active': tab === 'campaigns' }" @click="tab = 'campaigns'">我的广告</button>
         <button type="button" class="refresh-btn" :disabled="loading" @click="loadAll">{{ loading ? '刷新中…' : '刷新数据' }}</button>
       </div>
       <div v-if="error" class="merchant-error">{{ error }}</div>
@@ -349,6 +363,16 @@ function statusLabel(campaign: CampaignItem): string {
       </template>
 
       <template v-else>
+        <div class="submission-flow">
+          <strong>唯一送审入口</strong>
+          <span>电商商家在淘宝宝创建</span>
+          <i>→</i>
+          <span>淘宝宝校验并统一推送</span>
+          <i>→</i>
+          <span>知投广告平台审核</span>
+          <i>→</i>
+          <span>审核结果回传淘宝宝</span>
+        </div>
         <div v-if="promo.productId" class="form-card promo-form">
           <div class="promo-head">
             <h3>推广商品：{{ promo.productName }}</h3>
@@ -373,7 +397,7 @@ function statusLabel(campaign: CampaignItem): string {
               <span>{{ slot.memberName || slot.siteId }} · {{ slot.name }}</span>
             </label>
           </div>
-          <p class="form-note">预算预占规则：每次决策先预占一次曝光价 + 一次点击价（{{ formatCents((pricing.impressionPriceCents || 2) + (pricing.clickPriceCents || 20)) }}），有效曝光与首次有效点击分别计费。广告主题由绑定商品自动推导，落地页固定为该商品的淘宝宝详情页。</p>
+          <p class="form-note">广告会先保存在淘宝宝本地；点击“创建并提交审核”后，由淘宝宝电商系统以广告平台会员身份统一推送知投审核，审核结果回传后更新这里的状态。预算预占规则：每次决策先预占一次曝光价 + 一次点击价（{{ formatCents((pricing.impressionPriceCents || 2) + (pricing.clickPriceCents || 20)) }}），有效曝光与首次有效点击分别计费。广告主题由绑定商品自动推导，落地页固定为该商品的淘宝宝详情页。</p>
           <div class="form-actions">
             <button type="button" class="btn btn-primary" :disabled="promoBusy" @click="submitPromo(true)">{{ promoBusy ? '提交中…' : '创建并提交审核' }}</button>
             <button type="button" class="btn" :disabled="promoBusy" @click="submitPromo(false)">仅保存草稿</button>
@@ -381,7 +405,7 @@ function statusLabel(campaign: CampaignItem): string {
         </div>
 
         <div class="panel-head"><h2>我的商品广告</h2></div>
-        <div v-if="!campaigns.length && !loading" class="empty-card">还没有广告计划。到“商品管理”里选一件已同步的在售商品，点击“推广此商品”。</div>
+        <div v-if="!campaigns.length && !loading" class="empty-card">还没有广告计划。到“商品管理”里选一件已同步的在售商品，点击“推广此商品”，即可在淘宝宝创建并统一送审。</div>
         <div class="campaign-list">
           <article v-for="campaign in campaigns" :key="campaign.id" class="campaign-card">
             <div class="campaign-main">
@@ -390,6 +414,10 @@ function statusLabel(campaign: CampaignItem): string {
                 <span class="badge" :class="`status-${campaign.effectiveStatus}`">{{ statusLabel(campaign) }}</span>
               </div>
               <div class="manage-meta">商品 {{ campaign.productName }}（{{ campaign.productId }}） · 素材 {{ campaign.creatives?.length || 0 }} 个 · 频次 {{ campaign.frequencyPerDay }}/日 · 优先级 {{ campaign.priority }}</div>
+              <div class="platform-link-note">
+                <template v-if="campaign.platformCampaignId">已由淘宝宝推送至知投广告平台 · 平台计划 #{{ campaign.platformCampaignId }}</template>
+                <template v-else>尚未推送至广告平台，仅在淘宝宝电商系统保存</template>
+              </div>
               <div class="campaign-money">
                 <span>预算 {{ formatCents(campaign.totalBudgetCents) }}</span>
                 <span>已花费 {{ formatCents(campaign.spentCents) }}</span>
@@ -397,11 +425,12 @@ function statusLabel(campaign: CampaignItem): string {
                 <span>剩余 {{ formatCents(campaign.remainingCents) }}</span>
               </div>
               <div v-if="campaign.rejectionNote" class="reject-note">驳回原因：{{ campaign.rejectionNote }}</div>
+              <div v-if="campaign.pushError" class="reject-note">电商系统推送失败：{{ campaign.pushError }}。广告尚未确认进入平台审核，可重试推送。</div>
               <div class="manage-meta">投放期 {{ formatDateTime(campaign.startAt) }} 至 {{ formatDateTime(campaign.endAt) }}</div>
             </div>
             <div class="campaign-actions">
-              <button v-if="['DRAFT','REJECTED'].includes(campaign.reviewStatus)" type="button" class="btn btn-sm btn-primary" @click="submitCampaign(campaign)">提交审核</button>
-              <a :href="adsUrl(`/admin/campaigns/${campaign.id}`)" target="_blank" rel="noopener" class="btn btn-sm">在广告平台查看 ↗</a>
+              <button v-if="['DRAFT','REJECTED','PUSH_FAILED'].includes(campaign.reviewStatus)" type="button" class="btn btn-sm btn-primary" @click="submitCampaign(campaign)">{{ campaign.reviewStatus === 'PUSH_FAILED' ? '重试推送审核' : '提交平台审核' }}</button>
+              <span class="submit-channel">送审通道：淘宝宝电商系统</span>
             </div>
           </article>
         </div>
@@ -421,6 +450,9 @@ function statusLabel(campaign: CampaignItem): string {
 .merchant-head { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; margin-bottom: 22px; }
 .merchant-head h1 { margin: 8px 0; font-family: var(--font-display); font-size: 34px; }
 .merchant-head p { margin: 0; color: var(--ink-soft); }
+.submission-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink-soft); font-size: 12px; }
+.submission-flow strong { color: var(--accent-strong); }
+.submission-flow i { color: var(--muted); font-style: normal; }
 .merchant-stats { display: flex; gap: 10px; }
 .merchant-stats div { min-width: 90px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
 .merchant-stats span { font-size: 11px; color: var(--muted); }
@@ -448,16 +480,19 @@ function statusLabel(campaign: CampaignItem): string {
 .manage-title, .campaign-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .manage-title h3, .campaign-title h3 { margin: 0; font-size: 18px; }
 .manage-meta { margin: 6px 0; color: var(--muted); font-size: 12px; }
+.platform-link-note { margin: 6px 0; color: var(--accent-strong); font-size: 12px; }
 .manage-copy p { margin: 6px 0; color: var(--ink-soft); font-size: 13px; line-height: 1.6; }
 .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; background: var(--surface-2); color: var(--ink-soft); }
 .badge.is-ok, .badge.status-APPROVED, .badge.status-ACTIVE { background: var(--accent-soft); color: var(--accent-strong); }
-.badge.is-warn, .badge.status-PENDING_REVIEW { background: #f7e9c5; color: #805a11; }
+.badge.is-warn, .badge.status-PENDING_REVIEW, .badge.status-PUSHING { background: #f7e9c5; color: #805a11; }
+.badge.status-PUSH_FAILED { background: #f3e2df; color: #8a3b30; }
 .badge.is-off, .badge.status-PAUSED, .badge.status-ENDED, .badge.status-REJECTED { background: #f3e2df; color: #8a3b30; }
 .sync-error, .reject-note { margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: #f7e9c5; color: #805a11; font-size: 12px; }
 .manage-actions, .campaign-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
 .campaign-main { flex: 1; min-width: 0; }
 .campaign-money { display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0; font-size: 12px; color: var(--ink-soft); }
 .campaign-actions { flex-direction: column; align-items: stretch; justify-content: center; }
+.submit-channel { color: var(--muted); font-size: 11px; text-align: center; }
 .empty-card { padding: 40px; text-align: center; border: 1px dashed var(--line); border-radius: 16px; color: var(--muted); }
 .merchant-error { padding: 14px; border-radius: 12px; background: #f3e2df; color: #8a3b30; margin-bottom: 14px; }
 .promo-head { display: flex; justify-content: space-between; align-items: center; }

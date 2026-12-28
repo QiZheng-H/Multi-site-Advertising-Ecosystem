@@ -39,6 +39,7 @@ sudo chmod 640 /etc/zhitou/zhitou.env
 3. 编辑 `/etc/zhitou/zhitou.env`：至少替换
    - `TAOBAOBAO_SITE_KEY`、`BILILI_SITE_KEY`、`WEIBOBO_SITE_KEY`（各 32 字节以上随机十六进制，`openssl rand -hex 32`）；
    - `EMAIL_HASH_SECRET`（改后既有 email_hash 失效，需要重置演示库）；
+   - `ADS_REVIEW_CALLBACK_SECRET`（ads 审核回调淘宝宝的内部接口密钥，ads 与淘宝宝两个进程必须使用同一个随机值，至少 32 字节）；
    - 四个域名 `ADS_PUBLIC_BASE_URL`、`TAOBAOBAO_PUBLIC_BASE_URL`、`BILILI_PUBLIC_BASE_URL`、`WEIBOBO_PUBLIC_BASE_URL`、`ADS_BASE_URL`、`VITE_*_ORIGIN`；
    - `HOST=127.0.0.1`，四个端口与数据库路径保持 3000–3003 / `/var/lib/zhitou/*.sqlite`。
 
@@ -104,12 +105,17 @@ sudo systemctl start zhitou-ads zhitou-taobaobao zhitou-bilili zhitou-weibobo
 
 **数据库迁移说明**：v2 schema 迁移 `ads_002_four_site_ecosystem` 会删除旧的 `sites/advertiser_orgs/behavior_events/favorites/...` 与旧 `content_ref` 结构（不迁移旧数据）；`data/shiyue.sqlite`、`data/zhoubao.sqlite`、`data/shengyu.sqlite` 不再使用。旧方向线上库不要原地升级；按课程要求直接用新四库与种子。如需保留旧数据请自行先备份。
 
+`ads_003_product_type_interest` 是只增列的迁移：为 `product_view_events` / `interest_contributions` 增加 `category` 并用 `product_ref.category` 回填旧行，重启 ads 时自动执行。它把规则版本升到 `product-interest-v2`；要获得新增的 3 件同类型锅具演示商品与 3 个广告计划，请停止服务后执行 `npm run reset-demo`（会清空四个演示库）。
+
+**电商统一送审升级（2026-12-28）**：重启后自动执行 `ads_004_ecommerce_campaign_submission`（`campaigns.source_ref`、`review_revision`、`campaign_review_callbacks`）和 `commerce_003_merchant_campaigns`（淘宝宝广告单与平台快照）。已有淘宝宝库若本地广告单为空，会按种子回填 30 条与平台种子计划对应的广告单；不需要 `reset-demo`，也不会丢账号、商品或历史计划。上线前务必给 `ADS_REVIEW_CALLBACK_SECRET` 配置同一个新随机值，然后重启 ads 与淘宝宝；否则 ads 无法回调，列表稍后仍可刷新平台快照但状态不会实时同步。
+
 ## 3. 环境变量摘要
 
 | 变量 | 说明 |
 | --- | --- |
 | `TAOBAOBAO_SITE_KEY` / `BILILI_SITE_KEY` / `WEIBOBO_SITE_KEY` | 服务器端站点密钥（`X-Site-Key`），不进浏览器、不进 git、不进日志 |
 | `EMAIL_HASH_SECRET` | 全局用户邮箱 HMAC secret |
+| `ADS_REVIEW_CALLBACK_SECRET` | ads → 淘宝宝审核回调的内部共享密钥（`X-Review-Callback-Key`）；不进入浏览器 |
 | `ADS_PORT` / `TAOBAOBAO_PORT` / `BILILI_PORT` / `WEIBOBO_PORT` | 3000 / 3001 / 3002 / 3003 |
 | `ADS_DATABASE_PATH` / ... | 四个独立 SQLite 路径 |
 | `ADS_PUBLIC_BASE_URL` / `TAOBAOBAO_PUBLIC_BASE_URL` / ... | 站点对外域名（商品落地 URL 由 `members.base_url` + detailPath 生成） |
@@ -120,6 +126,7 @@ sudo systemctl start zhitou-ads zhitou-taobaobao zhitou-bilili zhitou-weibobo
 | `INTEREST_WINDOW_DAYS` / `INTEREST_HALF_LIFE_DAYS` / `INTEREST_THRESHOLD` | 30 / 7 / 0.10 |
 | `RECENT_INTEREST_HOURS` / `PRODUCT_VIEW_WEIGHT` / `MEDIA_SHARE_RATE` | 24 / 2 / 70 |
 | `RELEASE_INTERVAL_MS` / `CONTENT_SYNC_INTERVAL_MS` / `ADS_REQUEST_TIMEOUT_MS` | 5000 / 30000 / 3000 ms |
+| `ADS_REVIEW_CALLBACK_INTERVAL_MS` / `ADS_REVIEW_CALLBACK_TIMEOUT_MS` / `ADS_REVIEW_CALLBACK_RETRY_MS` | 审核回调重试周期 / 单次超时 / 重试退避基数（默认 5000 / 2000 / 5000 ms） |
 | `HOST` | 必须 `127.0.0.1`（代码默认也是） |
 
 `deploy/zhitou.env.example` 提供生产模板；`.env.example` 提供本地模板。**不要把任何真实密钥写进示例或仓库**。

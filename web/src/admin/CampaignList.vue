@@ -2,10 +2,10 @@
 import { computed, onMounted, ref } from 'vue';
 import type { Campaign } from '../types';
 import type { Role } from '../types';
-import { apiGet, apiPost, errorMessage } from '../lib/api';
+import { apiGet, errorMessage } from '../lib/api';
 import { authStore } from '../lib/auth';
 import { formatCents, formatDate, formatDateTime, percentOf } from '../lib/format';
-import { toast } from '../lib/toast';
+import { SITE_ORIGINS } from '../lib/siteConfig';
 import AdminIcon from '../components/AdminIcon.vue';
 
 const list = ref<Campaign[]>([]);
@@ -13,7 +13,6 @@ const loading = ref(true);
 const error = ref('');
 const search = ref('');
 const statusFilter = ref('ALL');
-const busyId = ref<number | null>(null);
 
 const user = computed(() => authStore.contexts.admin.session?.user || null);
 const role = computed<Role>(() => (user.value?.role as Role) || 'reader');
@@ -75,21 +74,6 @@ async function load(): Promise<void> {
   }
 }
 
-async function act(campaign: Campaign, action: 'submit' | 'pause' | 'resume'): Promise<void> {
-  if (busyId.value !== null) return;
-  busyId.value = campaign.id;
-  try {
-    await apiPost('admin', `/api/campaigns/${campaign.id}/${action}`, {});
-    const labels = { submit: '已提交审核', pause: '计划已暂停', resume: '计划已恢复' };
-    toast(`${campaign.name}：${labels[action]}`, 'success');
-    await load();
-  } catch (err) {
-    toast(errorMessage(err), 'error');
-  } finally {
-    busyId.value = null;
-  }
-}
-
 function statusClass(campaign: Campaign): string {
   return STATUS_CLASS[campaign.effectiveStatus] || 'status-draft';
 }
@@ -119,24 +103,22 @@ onMounted(load);
     <div class="page-head">
       <div class="page-head-copy">
         <div class="page-head-eyebrow">CAMPAIGNS · 计划与素材</div>
-        <h1>{{ isAdmin ? '全部投放计划' : '我的投放计划' }}</h1>
+        <h1>{{ isAdmin ? '全部投放计划' : '淘宝宝送审计划（只读）' }}</h1>
         <p>
           {{ isAdmin
-            ? '查看广告主的计划、素材版本与预算占用；待审核计划可进入审核队列处理。'
-            : '创建计划、为各站点广告位分别提供素材，提交审核后才会进入推荐候选。暂停只停止新的预占。' }}
+            ? '查看淘宝宝电商系统统一推送的计划、素材版本与预算占用；待审核计划可进入审核队列处理。'
+            : '这里只读展示淘宝宝电商系统统一推送的计划。广告的创建、修改与提交审核全部在淘宝宝商家后台完成，本账号不直接创建广告。' }}
         </p>
       </div>
       <div class="page-head-actions">
-        <RouterLink v-if="isAdvertiser" to="/admin/campaigns/new" class="btn btn-primary">
-          <AdminIcon name="plus" :size="16" /> 新建计划
-        </RouterLink>
         <RouterLink v-if="isAdmin" to="/admin/reviews" class="btn">审核队列</RouterLink>
+        <a v-if="isAdvertiser" :href="`${SITE_ORIGINS.taobaobao}/merchant`" class="btn">前往淘宝宝商家后台</a>
       </div>
     </div>
 
     <div v-if="isAdvertiser" class="alert-banner info">
       <AdminIcon name="shield" :size="17" />
-      <div>修改已通过审核的计划（素材、落地页、预算或时段）会自动重新进入待审核；已发出的短期预占仍按原有效期处理。</div>
+      <div>广告平台后台只负责审核与投放管理。淘宝宝电商系统是唯一创建、修改和送审入口；这里的计划、素材和报表仅供查看。</div>
     </div>
 
     <div class="admin-toolbar">
@@ -236,20 +218,6 @@ onMounted(load);
                   <template v-if="isAdmin">
                     <RouterLink v-if="campaign.permissions?.canReview" to="/admin/reviews" class="row-link accent">审核</RouterLink>
                   </template>
-                  <template v-else-if="isAdvertiser">
-                    <button v-if="campaign.permissions?.canPause" type="button" class="row-link" :disabled="busyId === campaign.id" @click="act(campaign, 'pause')">
-                      暂停
-                    </button>
-                    <button v-if="campaign.permissions?.canResume" type="button" class="row-link" :disabled="busyId === campaign.id" @click="act(campaign, 'resume')">
-                      恢复
-                    </button>
-                    <button v-if="campaign.permissions?.canSubmit" type="button" class="row-link accent" :disabled="busyId === campaign.id" @click="act(campaign, 'submit')">
-                      提交审核
-                    </button>
-                    <RouterLink v-if="campaign.permissions?.canEdit" :to="`/admin/campaigns/${campaign.id}/edit`" class="row-link">
-                      编辑
-                    </RouterLink>
-                  </template>
                 </div>
               </td>
             </tr>
@@ -260,8 +228,8 @@ onMounted(load);
         <AdminIcon name="campaigns" :size="26" />
         <strong>{{ list.length ? '没有符合筛选条件的计划' : '还没有投放计划' }}</strong>
         <span v-if="list.length">尝试清空搜索词或切换状态筛选。</span>
-        <span v-else-if="isAdvertiser">点击“新建计划”，为一个或多个站点广告位准备素材。</span>
-        <span v-else>广告主提交计划后会出现在这里。</span>
+        <span v-else-if="isAdvertiser">淘宝宝电商系统尚未推送任何计划；请商家在淘宝宝商家后台创建并送审。</span>
+        <span v-else>淘宝宝电商系统推送计划后会出现在这里。</span>
       </div>
     </section>
   </div>

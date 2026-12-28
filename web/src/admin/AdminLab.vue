@@ -95,10 +95,10 @@ function breakdown(score: any): { label: string; value: string }[] {
   if (!score) return [];
   if (score.interestPoints !== undefined) {
     return [
-      { label: '商品兴趣 70×I', value: num(score.interestPoints) },
-      { label: '近期主题浏览 +15', value: num(score.recentPoints) },
+      { label: '主题兴趣 55×I主题', value: num(score.interestPoints) },
+      { label: '同类型兴趣 25×I类型', value: num(score.categoryInterestPoints) },
+      { label: '近期同类型浏览 +10', value: num(score.recentCategoryPoints) },
       { label: '平台优先级 10×priority', value: num(score.priorityPoints) },
-      { label: '同商品近期浏览 +5', value: num(score.sameProductPoints) },
     ];
   }
   return [];
@@ -150,7 +150,7 @@ function breakdown(score: any): { label: string; value: string }[] {
       <section class="surface-card summary">
         <div><span>兴趣窗口</span><strong>{{ options.interest.windowDays }} 天</strong></div>
         <div><span>半衰期</span><strong>{{ options.interest.halfLifeDays }} 天</strong></div>
-        <div><span>主题兴趣门槛</span><strong>{{ options.threshold }}</strong></div>
+        <div><span>主题 / 类型兴趣门槛</span><strong>{{ options.threshold }}</strong></div>
         <div><span>商品浏览权重</span><strong>+{{ options.interest.productViewWeight || 2 }}</strong></div>
         <div><span>曝光 / 点击价</span><strong>¥{{ ((options.pricing.impressionPriceCents || 2) / 100).toFixed(2) }} / ¥{{ ((options.pricing.clickPriceCents || 20) / 100).toFixed(2) }}</strong></div>
       </section>
@@ -168,7 +168,7 @@ function breakdown(score: any): { label: string; value: string }[] {
         <div class="two-col">
           <section class="surface-card">
             <h2>用户商品兴趣</h2>
-            <p class="muted">I = S ÷ (4 + ΣS)；只有 I ≥ {{ preview.threshold }} 的主题进入个性化候选。</p>
+            <p class="muted">I = S ÷ (4 + ΣS)；主题或商品类型 I ≥ {{ preview.threshold }} 即可进入个性化候选，同类型商品优先。</p>
             <table v-if="preview.profile?.topics?.length" class="data-table">
               <thead><tr><th>主题</th><th class="num">自动分</th><th class="num">人工调整</th><th class="num">S</th><th class="num">I</th></tr></thead>
               <tbody>
@@ -181,7 +181,21 @@ function breakdown(score: any): { label: string; value: string }[] {
                 </tr>
               </tbody>
             </table>
-            <p v-else class="muted">暂无商品浏览贡献，全部走非个性化页面主题兜底。</p>
+            <div v-if="preview.profile?.categories?.length" class="recent-events">
+              <h3>商品类型兴趣（同类型推荐依据）</h3>
+              <table class="data-table">
+                <thead><tr><th>类型</th><th class="num">S</th><th class="num">I</th><th class="num">商品数</th></tr></thead>
+                <tbody>
+                  <tr v-for="category in preview.profile.categories" :key="category.id">
+                    <td>{{ category.label }}</td>
+                    <td class="num">{{ num(category.raw) }}</td>
+                    <td class="num">{{ num(category.interest) }}</td>
+                    <td class="num">{{ category.productCount }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-if="!preview.profile?.topics?.length" class="muted">暂无商品浏览贡献，全部走非个性化页面主题兜底。</p>
             <div class="recent-events">
               <h3>最近商品浏览</h3>
               <div v-if="preview.recentEvents?.length" class="event-list">
@@ -201,7 +215,7 @@ function breakdown(score: any): { label: string; value: string }[] {
                 <div class="eyebrow">WINNER · 第 1 名</div>
                 <h3>{{ preview.winner.creative?.title || preview.winner.campaignName }}</h3>
                 <p>{{ preview.winner.creative?.body }}</p>
-                <p class="muted">商品：{{ preview.winner.productName }}（{{ preview.winner.productId }}） · 主题：{{ preview.winner.topicLabel }}</p>
+                <p class="muted">商品：{{ preview.winner.productName }}（{{ preview.winner.productId }}） · 类型：{{ preview.winner.category }} · 主题：{{ preview.winner.topicLabel }}</p>
                 <ul class="reason-list"><li v-for="reason in preview.winner.previewReasons" :key="reason">{{ reason }}</li></ul>
                 <div class="score-table">
                   <div v-for="item in breakdown(preview.winner.score)" :key="item.label"><span>{{ item.label }}</span><strong>{{ item.value }}</strong></div>
@@ -223,7 +237,7 @@ function breakdown(score: any): { label: string; value: string }[] {
         <section class="surface-card">
           <h2>候选计划（{{ preview.candidates?.length || 0 }} 个）</h2>
           <table class="data-table candidates">
-            <thead><tr><th>计划 / 商品</th><th>主题</th><th class="num">总分</th><th>资格</th><th>得分构成</th><th>拦截 / 说明</th></tr></thead>
+            <thead><tr><th>计划 / 商品</th><th>主题</th><th>商品类型</th><th class="num">总分</th><th>资格</th><th>得分构成</th><th>拦截 / 说明</th></tr></thead>
             <tbody>
               <tr v-for="candidate in preview.candidates" :key="candidate.campaignId" :class="{ selected: candidate.selected }">
                 <td>
@@ -231,6 +245,7 @@ function breakdown(score: any): { label: string; value: string }[] {
                   <div class="muted">{{ candidate.productName }}（{{ candidate.productId }}）</div>
                 </td>
                 <td>{{ candidate.topicLabel }}</td>
+                <td>{{ candidate.category || '—' }}</td>
                 <td class="num">{{ num(candidate.score?.total) }}</td>
                 <td><span class="badge" :class="candidate.eligible ? 'ok' : 'no'">{{ candidate.eligible ? '可投放' : '不可投放' }}</span><span v-if="candidate.selected" class="badge on">已选中</span></td>
                 <td>

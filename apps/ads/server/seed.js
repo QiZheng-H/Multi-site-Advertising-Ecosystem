@@ -88,6 +88,7 @@ export function seedDatabase(db, { now = new Date(), config, reset = false } = {
        VALUES (?, 'taobaobao', ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
     );
     for (const product of PRODUCTS) {
+      const createdAt = new Date(now.getTime() - (product.createdDaysAgo ?? 1) * 24 * 60 * 60 * 1000).toISOString();
       insertProduct.run(
         product.productId,
         product.name,
@@ -98,7 +99,7 @@ export function seedDatabase(db, { now = new Date(), config, reset = false } = {
         `${memberBase.taobaobao}${product.imagePath}`,
         `${memberBase.taobaobao}/products/${product.productId}`,
         nowIso,
-        nowIso,
+        createdAt,
         nowIso,
       );
     }
@@ -116,6 +117,7 @@ export function seedDatabase(db, { now = new Date(), config, reset = false } = {
         publishedAt,
         ...(item.type === 'video' ? { durationSeconds: item.durationSeconds || 0, uploader: item.author } : {}),
       };
+      const coverUrl = item.coverPath || `/media/covers/${item.id}.svg`;
       insertContentRef.run(
         item.id,
         item.memberId,
@@ -126,7 +128,7 @@ export function seedDatabase(db, { now = new Date(), config, reset = false } = {
         item.subtitle || '',
         item.category,
         item.summary,
-        `/media/covers/${item.id}.svg`,
+        coverUrl,
         JSON.stringify(meta),
         nowIso,
         nowIso,

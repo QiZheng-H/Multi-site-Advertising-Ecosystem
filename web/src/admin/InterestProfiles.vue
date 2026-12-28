@@ -30,6 +30,7 @@ interface ProfileDetail {
   totalRaw: number;
   denominator: number;
   topics: any[];
+  categories?: { id: string; label: string; raw: number; automaticRaw: number; interest: number; contributionCount: number; productCount: number }[];
   identities: { memberId: string; memberName: string; memberKind: string; localUserId: number; linkedAt: string }[];
   recentEvents: any[];
   recentProducts: any[];
@@ -253,6 +254,27 @@ onMounted(() => void loadProfiles());
             </div>
           </section>
 
+          <section class="surface-card">
+            <h2>商品类型兴趣（同类型推荐）</h2>
+            <p class="muted">
+              商品类型取商品分类（如「锅具」）。浏览一口不粘锅会让同属「锅具」的煎锅、炖锅、奶锅一起成为同类型候选；
+              类型兴趣与主题兴趣使用同一套 30 天窗口、7 天半衰期公式。
+            </p>
+            <div v-if="!detail.categories?.length" class="muted">暂无商品类型兴趣。</div>
+            <table v-else class="type-table">
+              <thead><tr><th>商品类型</th><th class="num">自动分</th><th class="num">S</th><th class="num">I</th><th class="num">浏览商品数</th></tr></thead>
+              <tbody>
+                <tr v-for="category in detail.categories" :key="category.id">
+                  <td><strong>{{ category.label }}</strong></td>
+                  <td class="num">{{ num(category.automaticRaw) }}</td>
+                  <td class="num">{{ num(category.raw) }}</td>
+                  <td class="num">{{ num(category.interest) }}</td>
+                  <td class="num">{{ category.productCount }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
           <section class="surface-card danger-zone">
             <h2>清除该用户的商品兴趣历史</h2>
             <p>会删除该用户的商品浏览事件与兴趣贡献，并把 consent_version +1，旧版本事件返回 409；广告曝光与计费账本不会删除。</p>
@@ -327,6 +349,9 @@ onMounted(() => void loadProfiles());
 .topic-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
 .topic-form input { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
 .topic-form .note-label { flex: 1; min-width: 180px; }
+.type-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.type-table th, .type-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.type-table .num { text-align: right; white-space: nowrap; }
 .danger-zone p { color: var(--ink-soft); font-size: 13px; line-height: 1.7; }
 .clear-note { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; width: 100%; max-width: 420px; margin: 8px 0; font: inherit; }
 .clear-actions { display: flex; gap: 8px; }

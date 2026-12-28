@@ -114,9 +114,9 @@ export const TOPIC_DESCRIPTIONS: Record<string, string> = {
 export const TOPIC_ORDER = ['finance', 'tech', 'travel', 'culture', 'sports', 'food'];
 
 export const ROLE_LABELS: Record<string, string> = {
-  reader: '读者',
-  merchant: '商家操作员',
-  advertiser: '广告投放商',
+  reader: '用户',
+  merchant: '电商商家',
+  advertiser: '电商广告会员（只读）',
   publisher: '广告位提供者',
   admin: '系统管理员',
 };
@@ -153,21 +153,32 @@ export function siteTypeLabel(siteId: string): string {
 
 /** Reader accounts shown in the member-site login hint panel. */
 export const DEMO_READERS = [
-  { username: 'xiaolin', email: 'xiaolin@zhitou.test', displayName: '小林', description: '演示跨站读者：同一邮箱映射同一 uid' },
-  { username: 'xiaozhou', email: 'xiaozhou@zhitou.test', displayName: '小周', description: '可用来对比另一位会员' },
-  { username: 'xiaobai', email: 'xiaobai@zhitou.test', displayName: '小白', description: '尚未浏览商品，广告走页面主题兜底' },
+  { username: 'xiaolin', email: 'xiaolin@zhitou.test', displayName: '小林', roleLabel: '用户', description: '演示跨站读者：同一邮箱映射同一 uid' },
+  { username: 'xiaozhou', email: 'xiaozhou@zhitou.test', displayName: '小周', roleLabel: '用户', description: '可用来对比另一位会员' },
+  { username: 'xiaobai', email: 'xiaobai@zhitou.test', displayName: '小白', roleLabel: '用户', description: '尚未浏览商品，广告走页面主题兜底' },
 ];
 
 export const DEMO_MERCHANT = {
   username: 'merchant',
   email: 'merchant@taobaobao.test',
   displayName: '淘宝宝商家',
-  description: '淘宝宝本地商家操作员（不是广告平台后台账号）',
+  password: 'demo123',
+  roleLabel: '电商商家',
+  description: '电商商家 · 管理商品并提交商品推广',
+};
+
+export const DEMO_SHOP_ADMIN = {
+  username: 'shopadmin',
+  email: 'admin@taobaobao.test',
+  displayName: '淘宝宝管理员',
+  password: 'admin123',
+  roleLabel: '电商管理员',
+  description: '电商管理员 · 账号管理与商品治理',
 };
 
 export const DEMO_BACKOFFICE = [
   { username: 'admin', email: 'admin@zhitou.test', password: 'admin123', role: 'admin', label: '系统管理员', note: '会员、审核、兴趣档案、全局报表' },
-  { username: 'advertiser', email: 'advertiser@zhitou.test', password: 'demo123', role: 'advertiser', label: '广告投放商 · 淘宝宝', note: '管理淘宝宝会员名下的商品广告' },
+  { username: 'advertiser', email: 'advertiser@zhitou.test', password: 'demo123', role: 'advertiser', label: '淘宝宝电商会员 · 只读', note: '只读查看淘宝宝统一推送的计划与报表；广告创建、修改和送审在淘宝宝商家后台完成' },
   { username: 'publisher_bilili', email: 'publisher_bilili@zhitou.test', password: 'demo123', role: 'publisher', label: '广告位提供者 · bilili', note: 'bilili 广告位与报表' },
   { username: 'publisher_weibobo', email: 'publisher_weibobo@zhitou.test', password: 'demo123', role: 'publisher', label: '广告位提供者 · 微博博', note: '微博博 广告位与报表' },
 ];

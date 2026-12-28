@@ -2,7 +2,14 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { ContentSite } from '../lib/format';
-import { DEMO_MERCHANT, DEMO_READERS, SITE_CONFIG, siteHomeUrl, adsUrl } from '../lib/siteConfig';
+import {
+  DEMO_MERCHANT,
+  DEMO_READERS,
+  DEMO_SHOP_ADMIN,
+  SITE_CONFIG,
+  siteHomeUrl,
+  adsUrl,
+} from '../lib/siteConfig';
 import { authStore, login, logout } from '../lib/auth';
 import { errorMessage } from '../lib/api';
 import { toast } from '../lib/toast';
@@ -26,8 +33,8 @@ const COPY: Record<ContentSite, { eyebrow: string; titleHtml: string; lead: stri
   taobaobao: {
     eyebrow: '淘宝宝 · E-COMMERCE MEMBER',
     titleHtml: '在淘宝宝逛商品，<br />让另一站的广告<br /><em>更懂所需。</em>',
-    lead: '同一邮箱登录淘宝宝、bilili 与 微博博，广告平台会把三个本地账号映射到同一个全局 uid。商品兴趣只来自你在淘宝宝浏览过的商品。',
-    points: ['打开商品详情页 +2 主题兴趣', '同一用户、同一商品、同一业务日只计一次', '商家操作员使用淘宝宝本地账号，不是广告平台后台账号'],
+    lead: '淘宝宝有用户、电商商家、电商管理员三类本地账号。用户用同一邮箱登录淘宝宝、bilili 与 微博博后，广告平台会把三个本地账号映射到同一个全局 uid。',
+    points: ['打开商品详情页 +2 主题兴趣', '同一用户、同一商品、同一业务日只计一次', '电商商家与电商管理员只使用淘宝宝本地账号，不参与跨站广告身份'],
   },
   bilili: {
     eyebrow: 'bilili · VIDEO MEMBER',
@@ -43,7 +50,9 @@ const COPY: Record<ContentSite, { eyebrow: string; titleHtml: string; lead: stri
   },
 };
 const contentSites: ContentSite[] = ['taobaobao', 'bilili', 'weibobo'];
-const accounts = computed(() => site.value === 'taobaobao' ? [...DEMO_READERS, DEMO_MERCHANT] : DEMO_READERS);
+const accounts = computed(() =>
+  site.value === 'taobaobao' ? [DEMO_SHOP_ADMIN, ...DEMO_READERS, DEMO_MERCHANT] : DEMO_READERS,
+);
 
 const copy = computed(() => COPY[site.value]);
 
@@ -52,6 +61,19 @@ function fillDemo(account: { email: string; password?: string }): void {
   password.value = account.password || 'demo123';
   error.value = '';
 }
+
+function landingPathFor(role?: string): string {
+  if (role === 'admin') return '/admin';
+  if (role === 'merchant') return '/merchant';
+  return config.value.homePath;
+}
+
+const primaryPath = computed(() => landingPathFor(user.value?.role));
+const primaryLabel = computed(() => {
+  if (user.value?.role === 'admin') return '进入电商管理后台';
+  if (user.value?.role === 'merchant') return '进入商家后台';
+  return `进入${config.value.name}`;
+});
 
 async function submit(): Promise<void> {
   if (loading.value) return;
@@ -62,13 +84,13 @@ async function submit(): Promise<void> {
   }
   loading.value = true;
   try {
-    await login(site.value, email.value.trim(), password.value);
-    toast(`欢迎回来，${user.value?.displayName || email.value.trim()}`, 'success');
+    const loggedIn = await login(site.value, email.value.trim(), password.value);
+    toast(`欢迎回来，${loggedIn.user?.displayName || email.value.trim()}`, 'success');
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '';
     const safe =
       redirect.startsWith('/') && !redirect.startsWith('//') && !redirect.startsWith('/login')
         ? redirect
-        : config.value.homePath;
+        : landingPathFor(loggedIn.user?.role);
     await router.replace(safe);
   } catch (err) {
     error.value = errorMessage(err);
@@ -142,20 +164,30 @@ function continueAsGuest(): void {
             跨站个性化{{ user.personalizationEnabled ? '已开启' : '未开启' }}
           </div>
           <div class="logged-actions">
-            <RouterLink :to="config.homePath" class="btn btn-primary btn-lg btn-block">进入{{ config.name }}</RouterLink>
+            <RouterLink :to="primaryPath" class="btn btn-primary btn-lg btn-block">{{ primaryLabel }}</RouterLink>
             <button type="button" class="btn btn-ghost" :disabled="switching" @click="switchAccount">
               {{ switching ? '正在退出…' : '切换账号' }}
             </button>
           </div>
           <p class="login-hint">
-            其他站点仍保持各自的登录状态。要在三站使用同一邮箱账号，请分别登录并确认是否开启跨站个性化。
+            {{
+              user.role === 'reader'
+                ? '其他站点仍保持各自的登录状态。要在三站使用同一邮箱账号，请分别登录并确认是否开启跨站个性化。'
+                : '电商商家与电商管理员是淘宝宝本地账号，只在本站生效，不参与跨站商品兴趣与广告身份。'
+            }}
           </p>
         </template>
 
         <template v-else>
           <div class="login-eyebrow">ACCOUNT LOGIN</div>
           <h2>登录{{ config.fullName }}</h2>
-          <p class="login-desc">同一邮箱对应唯一联盟账号，可以登录三个站点。每个站点的登录会话独立保存。</p>
+          <p class="login-desc">
+            {{
+              site === 'taobaobao'
+                ? '用户、电商商家和电商管理员都从这里登录，登录后按角色进入对应页面。用户可使用同一邮箱登录三个会员站；商家与管理员只属于淘宝宝本地。'
+                : '同一邮箱对应唯一联盟账号，可以登录三个站点。每个站点的登录会话独立保存。'
+            }}
+          </p>
 
           <div v-if="error" class="inline-error login-error">{{ error }}</div>
 
@@ -178,7 +210,7 @@ function continueAsGuest(): void {
                 class="input"
                 type="password"
                 autocomplete="current-password"
-                placeholder="演示账号密码 demo123"
+                :placeholder="site === 'taobaobao' ? '演示密码：管理员 admin123 · 其他 demo123' : '演示账号密码 demo123'"
                 :disabled="loading"
               />
             </label>
@@ -191,7 +223,7 @@ function continueAsGuest(): void {
           <div class="demo-box">
             <div class="demo-title">
               <span>演示账号</span>
-              <small>密码均为 demo123</small>
+              <small>{{ site === 'taobaobao' ? '管理员 admin123 · 其他 demo123' : '密码均为 demo123' }}</small>
             </div>
             <div class="demo-accounts">
               <button
@@ -203,13 +235,16 @@ function continueAsGuest(): void {
               >
                 <span class="demo-avatar">{{ account.displayName.slice(0, 1) }}</span>
                 <span class="demo-copy">
-                  <strong>{{ account.displayName }}</strong>
+                  <span class="demo-name-row">
+                    <strong>{{ account.displayName }}</strong>
+                    <em class="demo-role">{{ account.roleLabel }}</em>
+                  </span>
                   <small class="demo-email">{{ account.email }}</small>
                   <small>{{ account.description }}</small>
                 </span>
               </button>
             </div>
-            <p class="demo-tip">{{ site === 'taobaobao' ? '读者账号和商家操作员都在这里；读者用于商品浏览与跨站广告演示，商家用于商品管理与提交广告。' : '点击账号即可带入演示邮箱；同一个邮箱在淘宝宝、bilili、微博博分别登录后映射到同一个全局 uid。' }}</p>
+            <p class="demo-tip">{{ site === 'taobaobao' ? '三类账号都在这里：用户浏览商品并形成跨站兴趣，电商商家管理商品与推广，电商管理员维护账号与平台商品。登录后会按角色进入对应页面。' : '点击账号即可带入演示邮箱；同一个邮箱在淘宝宝、bilili、微博博分别登录后映射到同一个全局 uid。' }}</p>
           </div>
 
           <button type="button" class="guest-link" @click="continueAsGuest">
@@ -551,6 +586,24 @@ function continueAsGuest(): void {
   line-height: 1.4;
 }
 
+.demo-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.demo-role {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 650;
+  line-height: 1.6;
+}
+
 .demo-copy small {
   color: var(--muted);
   font-size: 11px;
@@ -644,41 +697,159 @@ function continueAsGuest(): void {
 }
 
 /* distinct login heroes */
+.login-taobaobao .login-hero {
+  background:
+    radial-gradient(circle at 86% 16%, rgba(255, 255, 255, 0.22), transparent 18%),
+    radial-gradient(circle at 72% 78%, rgba(255, 198, 63, 0.28), transparent 22%),
+    linear-gradient(135deg, #ff9a1f 0%, #ff6500 48%, #f04400 100%);
+  color: #ffffff;
+  --ink: #ffffff;
+  --ink-soft: rgba(255, 255, 255, 0.9);
+  --muted: rgba(255, 255, 255, 0.72);
+  --line: rgba(255, 255, 255, 0.24);
+  --line-strong: rgba(255, 255, 255, 0.34);
+  --accent: #ffffff;
+  --accent-strong: #ffffff;
+  --accent-soft: rgba(255, 255, 255, 0.17);
+  --button-ink: #ff5000;
+}
+
+.login-taobaobao .login-hero::before {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.55) 0.8px, transparent 0.8px);
+  opacity: 0.2;
+}
+
+.login-taobaobao .login-hero::after {
+  content: "";
+  position: absolute;
+  top: 90px;
+  right: -130px;
+  width: 380px;
+  height: 380px;
+  border: 62px solid rgba(255, 255, 255, 0.08);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.login-taobaobao .hero-copy h1 em {
+  color: #ffe08a;
+}
+
+.login-bilili .login-hero {
+  background:
+    radial-gradient(circle at 82% 18%, rgba(255, 255, 255, 0.84) 0 8%, transparent 8.5%),
+    radial-gradient(circle at 82% 18%, rgba(255, 255, 255, 0.42) 0 17%, transparent 17.5%),
+    radial-gradient(circle at 8% 90%, rgba(255, 255, 255, 0.28), transparent 26%),
+    linear-gradient(145deg, #dcf8ff 0%, #a7eaff 42%, #63d7ff 100%);
+  color: #0a4057;
+  --ink: #0a4057;
+  --ink-soft: #245a70;
+  --muted: #4b7e92;
+  --line: rgba(8, 74, 101, 0.14);
+  --line-strong: rgba(8, 74, 101, 0.24);
+  --accent: #fb7299;
+  --accent-strong: #f35d8b;
+  --accent-soft: rgba(255, 255, 255, 0.42);
+  --button-ink: #ffffff;
+}
+
+.login-bilili .login-hero::before {
+  background-image: radial-gradient(rgba(20, 113, 145, 0.5) 0.8px, transparent 0.8px);
+  opacity: 0.18;
+}
+
+.login-bilili .login-hero::after {
+  content: "";
+  position: absolute;
+  top: 80px;
+  right: -110px;
+  width: 360px;
+  height: 360px;
+  border: 58px solid rgba(255, 255, 255, 0.3);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.login-bilili .login-hero .hero-watermark {
+  color: #ffffff;
+  opacity: 0.3;
+  text-shadow: 0 16px 50px rgba(0, 174, 236, 0.25);
+}
+
+.login-bilili .hero-copy h1 em {
+  color: #fb7299;
+}
+
 .login-weibobo .login-hero {
-  background: #181716;
-  color: #f6f0e7;
-  --ink: #f6f0e7;
-  --ink-soft: #d8cfc0;
-  --muted: #a59a89;
-  --line: rgba(246, 240, 231, 0.16);
-  --line-strong: rgba(246, 240, 231, 0.33);
-  --accent: #e0554d;
-  --accent-soft: rgba(224, 85, 77, 0.18);
-  --button-ink: #fff7ef;
+  background:
+    radial-gradient(circle at 85% 18%, rgba(255, 255, 255, 0.2), transparent 20%),
+    radial-gradient(circle at 68% 82%, rgba(255, 224, 139, 0.26), transparent 23%),
+    linear-gradient(135deg, #ffb12b 0%, #ff8a00 40%, #f0441a 73%, #d81e35 100%);
+  color: #ffffff;
+  --ink: #ffffff;
+  --ink-soft: rgba(255, 255, 255, 0.9);
+  --muted: rgba(255, 255, 255, 0.72);
+  --line: rgba(255, 255, 255, 0.24);
+  --line-strong: rgba(255, 255, 255, 0.34);
+  --accent: #ffffff;
+  --accent-strong: #ffffff;
+  --accent-soft: rgba(255, 255, 255, 0.17);
+  --button-ink: #ff8200;
 }
 
 .login-weibobo .login-hero::after {
   content: "";
   position: absolute;
-  top: 0;
-  left: 34px;
-  width: 2px;
-  height: 100%;
-  background: var(--accent);
-  opacity: 0.8;
+  top: 100px;
+  right: -130px;
+  width: 390px;
+  height: 300px;
+  border: 56px solid rgba(255, 255, 255, 0.1);
+  border-radius: 50%;
+  pointer-events: none;
 }
 
-.login-bilili .login-hero {
-  background:
-    radial-gradient(circle at 80% 12%, rgba(79, 209, 197, 0.22), transparent 42%),
-    linear-gradient(150deg, #102b30, #07171a 70%);
-  color: var(--ink);
-  --ink-soft: #c3d8d4;
-  --muted: #8ba8a4;
+.login-weibobo .login-hero::before {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.55) 0.8px, transparent 0.8px);
+  opacity: 0.2;
 }
 
-.login-bilili .login-hero .hero-watermark {
-  opacity: 0.11;
+.login-weibobo .hero-copy h1 em {
+  color: #fff2bd;
+}
+
+.login-taobaobao .login-form .btn-primary {
+  border-radius: 7px;
+  background: linear-gradient(135deg, #ff8000, #ff5000);
+  border-color: transparent;
+}
+
+.login-taobaobao .login-form .btn-primary:hover {
+  background: linear-gradient(135deg, #ff6800, #e74600);
+}
+
+.login-bilili .login-form .btn-primary {
+  border-radius: 8px;
+  background: #00aeec;
+  border-color: #00aeec;
+  box-shadow: 0 12px 24px -16px rgba(0, 174, 236, 0.75);
+}
+
+.login-bilili .login-form .btn-primary:hover {
+  background: #009bd3;
+  border-color: #009bd3;
+}
+
+.login-weibobo .login-form .btn-primary {
+  border-radius: 5px;
+  background: #ff8200;
+  border-color: #ff8200;
+  box-shadow: 0 12px 24px -16px rgba(255, 130, 0, 0.75);
+}
+
+.login-weibobo .login-form .btn-primary:hover {
+  background: #e96c00;
+  border-color: #e96c00;
 }
 
 .login-side {

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   productInterestProfile,
+  productCategoryInterestProfile,
   interestOf,
+  categoryInterestOf,
   hasPersonalizedCandidate,
   scorePersonalized,
   scoreFallback,
@@ -69,20 +71,46 @@ test('个性化门槛只看候选主题，0.10 达标才进入个性化候选', 
   assert.equal(hasPersonalizedCandidate(weak, 0.1, ['tech']), false);
 });
 
-test('个性化得分 = 70I + 15近期主题 + 10优先级 + 5同商品近期浏览', () => {
+test('个性化得分 = 55I主题 + 25I类型 + 10近期类型 + 10优先级；同商品不再单独加分', () => {
   const score = scorePersonalized({
     interest: 0.5,
-    recentTopic: true,
+    categoryInterest: 0.25,
+    recentCategory: true,
     priority: 0.5,
-    sameProductViewed: true,
   });
-  assert.equal(score.total, 70 * 0.5 + 15 + 10 * 0.5 + 5);
-  assert.equal(score.interestPoints, 35);
-  assert.equal(score.recentPoints, 15);
+  assert.equal(score.total, 55 * 0.5 + 25 * 0.25 + 10 + 10 * 0.5);
+  assert.equal(score.interestPoints, 27.5);
+  assert.equal(score.categoryInterestPoints, 6.25);
+  assert.equal(score.recentCategoryPoints, 10);
   assert.equal(score.priorityPoints, 5);
-  assert.equal(score.sameProductPoints, 5);
-  const plain = scorePersonalized({ interest: 0.5, recentTopic: false, priority: 0.5, sameProductViewed: false });
-  assert.equal(plain.total, 35 + 5);
+  assert.equal(score.sameProductPoints, undefined, '不再奖励“就是同一件商品”');
+  const plain = scorePersonalized({ interest: 0.5, priority: 0.5 });
+  assert.equal(plain.total, 27.5 + 5);
+  const sameType = scorePersonalized({ interest: 0.5, categoryInterest: 0.25, priority: 0.5 });
+  const otherType = scorePersonalized({ interest: 0.5, categoryInterest: 0, priority: 0.5 });
+  assert.ok(sameType.total > otherType.total, '同类型商品应比同主题但不同类型更靠前');
+});
+
+test('同类型（品类）兴趣：浏览一口不粘锅累计「锅具」类型兴趣，可覆盖其他锅具', () => {
+  const contributions = [
+    { topicId: 'food', category: '锅具', amount: 2, occurredAt: new Date(NOW).toISOString() },
+    { topicId: 'food', category: '咖啡器具', amount: 2, occurredAt: new Date(NOW - DAY_MS).toISOString() },
+    { topicId: 'food', amount: 2, occurredAt: new Date(NOW).toISOString() },
+  ];
+  const profile = productCategoryInterestProfile({ contributions, nowMs: NOW });
+  // 类型分母同样从 4 起算：锅具 2 / (4 + 2 + 2×0.5^(1/7))。
+  const coffee = 2 * 0.5 ** (1 / 7);
+  assert.ok(Math.abs(profile.categories['锅具'].interest - 2 / (4 + 2 + coffee)) < 1e-9);
+  assert.ok(Math.abs(categoryInterestOf(profile, '锅具') - profile.categories['锅具'].interest) < 1e-9);
+  assert.equal(categoryInterestOf(profile, '数码配件'), 0);
+  assert.equal(profile.categories['咖啡器具'].raw < profile.categories['锅具'].raw, true);
+  // 没有 category 的旧贡献不能污染类型兴趣。
+  const legacy = productCategoryInterestProfile({
+    contributions: [{ topicId: 'food', amount: 2, occurredAt: new Date(NOW).toISOString() }],
+    nowMs: NOW,
+  });
+  assert.equal(legacy.totalRaw, 0);
+  assert.equal(categoryInterestOf(legacy, '锅具'), 0);
 });
 
 test('非个性化兜底只按优先级；页面主题不进入个性化得分', () => {

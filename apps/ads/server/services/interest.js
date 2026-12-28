@@ -10,6 +10,7 @@ import {
 import { businessDateOf, isValidInstant, iso } from '../../../../packages/core/time.js';
 import {
   interestOf,
+  productCategoryInterestProfile,
   productInterestProfile,
   profileWindowStart,
 } from '../../../../packages/core/domain/recommendation.js';
@@ -77,7 +78,8 @@ export function createInterestService({ db, config, now, identity }) {
   function contributionRowsFor(uid, consentVersion) {
     return db
       .prepare(
-        `SELECT uid, member_id, product_id, topic_id, amount, business_date, occurred_at, created_at, consent_version
+        `SELECT uid, member_id, product_id, topic_id, category, amount, business_date, occurred_at,
+                created_at, consent_version
          FROM interest_contributions
          WHERE uid = ? AND consent_version = ?
          ORDER BY occurred_at DESC, id DESC`,
@@ -88,6 +90,7 @@ export function createInterestService({ db, config, now, identity }) {
         memberId: row.member_id,
         productId: row.product_id,
         topicId: row.topic_id,
+        category: row.category,
         amount: row.amount,
         businessDate: row.business_date,
         occurredAt: row.occurred_at,
@@ -106,7 +109,13 @@ export function createInterestService({ db, config, now, identity }) {
       windowDays: config.interestWindowDays,
       halfLifeDays: config.interestHalfLifeDays,
     });
-    return { todayDate: businessDateOf(nowDateObj), contributions: rows, aggregate };
+    const categoryAggregate = productCategoryInterestProfile({
+      contributions: rows,
+      nowMs: nowDateObj.getTime(),
+      windowDays: config.interestWindowDays,
+      halfLifeDays: config.interestHalfLifeDays,
+    });
+    return { todayDate: businessDateOf(nowDateObj), contributions: rows, aggregate, categoryAggregate };
   }
 
   function profileForUser(userRowOrUid, { nowDate } = {}) {
@@ -117,21 +126,28 @@ export function createInterestService({ db, config, now, identity }) {
         windowDays: config.interestWindowDays,
         halfLifeDays: config.interestHalfLifeDays,
       });
+      const emptyCategories = productCategoryInterestProfile({
+        nowMs: nowDateObj.getTime(),
+        windowDays: config.interestWindowDays,
+        halfLifeDays: config.interestHalfLifeDays,
+      });
       return {
         enabled: false,
         todayDate: businessDateOf(nowDateObj),
         contributions: [],
         aggregate: empty,
+        categoryAggregate: emptyCategories,
         userRow: null,
       };
     }
     const userRow = prefsOf(userRowOrUid);
-    const { todayDate, contributions, aggregate } = aggregateForUid(userRow, { nowDate });
+    const { todayDate, contributions, aggregate, categoryAggregate } = aggregateForUid(userRow, { nowDate });
     return {
       enabled: Boolean(userRow.personalization_enabled),
       todayDate,
       contributions,
       aggregate,
+      categoryAggregate,
       userRow,
     };
   }
@@ -140,13 +156,20 @@ export function createInterestService({ db, config, now, identity }) {
   function decisionAggregate(userRow, { nowDate } = {}) {
     if (!userRow || !userRow.personalization_enabled) {
       const nowDateObj = nowDate instanceof Date ? nowDate : now();
-      return productInterestProfile({
+      const empty = productInterestProfile({
         nowMs: nowDateObj.getTime(),
         windowDays: config.interestWindowDays,
         halfLifeDays: config.interestHalfLifeDays,
       });
+      return { ...empty, categories: {}, categoryTotalRaw: 0, categoryDenominator: 4 };
     }
-    return aggregateForUid(userRow, { nowDate }).aggregate;
+    const { aggregate, categoryAggregate } = aggregateForUid(userRow, { nowDate });
+    return {
+      ...aggregate,
+      categories: categoryAggregate.categories,
+      categoryTotalRaw: categoryAggregate.totalRaw,
+      categoryDenominator: categoryAggregate.denominator,
+    };
   }
 
   function profileResponseForUser(userRowOrUid, { nowDate } = {}) {
@@ -161,9 +184,11 @@ export function createInterestService({ db, config, now, identity }) {
         windowDays: config.interestWindowDays,
         halfLifeDays: config.interestHalfLifeDays,
         threshold: config.interestThreshold,
+        categories: [],
       };
     }
     const aggregate = profile.aggregate;
+    const categoryAggregate = profile.categoryAggregate;
     const topicById = new Map(topicRows().map((row) => [row.id, row]));
     const adjustments = manualAdjustmentRows(profile.userRow.id);
     const adjustmentById = new Map(adjustments.map((row) => [row.topic_id, row]));
@@ -215,6 +240,26 @@ export function createInterestService({ db, config, now, identity }) {
           : null,
       };
     });
+    const categoryAuto = new Map();
+    for (const c of profile.contributions) {
+      if (!c.category) continue;
+      const entry = categoryAuto.get(c.category) || { count: 0, productIds: new Set() };
+      entry.count += 1;
+      entry.productIds.add(c.productId);
+      categoryAuto.set(c.category, entry);
+    }
+    const categories = Object.entries(categoryAggregate.categories || {})
+      .map(([id, c]) => ({
+        id,
+        label: id,
+        raw: c.raw,
+        automaticRaw: c.automaticRaw,
+        interest: c.interest,
+        contributionCount: categoryAuto.get(id)?.count || 0,
+        productCount: categoryAuto.get(id)?.productIds.size || 0,
+      }))
+      .filter((c) => c.raw > 0)
+      .sort((a, b) => b.interest - a.interest || b.raw - a.raw || a.id.localeCompare(b.id));
     return {
       uid: profile.userRow.id,
       enabled: profile.enabled,
@@ -229,7 +274,10 @@ export function createInterestService({ db, config, now, identity }) {
       productViewWeight: config.productViewWeight,
       totalRaw: aggregate.totalRaw,
       denominator: aggregate.denominator,
+      categoryTotalRaw: categoryAggregate.totalRaw,
+      categoryDenominator: categoryAggregate.denominator,
       topics,
+      categories,
       manualAdjustments: adjustments.map((row) => ({
         topicId: row.topic_id,
         topicLabel: row.topic_label,
@@ -286,7 +334,7 @@ export function createInterestService({ db, config, now, identity }) {
     const since = new Date(nowDateObj.getTime() - config.recentInterestHours * 60 * 60 * 1000).toISOString();
     const recentViews = db
       .prepare(
-        `SELECT e.product_id, e.topic_id, e.occurred_at, e.counted, p.name AS product_name,
+        `SELECT e.product_id, e.topic_id, e.category, e.occurred_at, e.counted, p.name AS product_name,
                 t.label AS topic_label
          FROM product_view_events e
          JOIN product_ref p ON p.product_id = e.product_id
@@ -300,6 +348,7 @@ export function createInterestService({ db, config, now, identity }) {
         productName: row.product_name,
         topicId: row.topic_id,
         topicLabel: row.topic_label,
+        category: row.category || '',
         occurredAt: row.occurred_at,
         counted: Boolean(row.counted),
       }));
@@ -314,6 +363,7 @@ export function createInterestService({ db, config, now, identity }) {
       recentViews,
       recentTopicIds: [...new Set(recentViews.filter((v) => v.counted).map((v) => v.topicId))],
       recentProductIds: [...new Set(recentViews.filter((v) => v.counted).map((v) => v.productId))],
+      recentCategoryIds: [...new Set(recentViews.filter((v) => v.counted && v.category).map((v) => v.category))],
       lastEventAt: latest?.last_event_at || null,
       eventCount: latest?.event_count || 0,
     };
@@ -342,7 +392,7 @@ export function createInterestService({ db, config, now, identity }) {
 
   function eventSummaryFromRow(row, { duplicate = false } = {}) {
     const product = db
-      .prepare('SELECT p.name AS product_name, t.label AS topic_label FROM product_ref p JOIN topics t ON t.id = p.topic_id WHERE p.product_id = ?')
+      .prepare('SELECT p.name AS product_name, p.category, t.label AS topic_label FROM product_ref p JOIN topics t ON t.id = p.topic_id WHERE p.product_id = ?')
       .get(row.product_id);
     return {
       counted: Boolean(row.counted),
@@ -351,6 +401,7 @@ export function createInterestService({ db, config, now, identity }) {
       action: row.action,
       topicId: row.topic_id,
       topicLabel: product?.topic_label || null,
+      category: row.category || product?.category || '',
       productId: row.product_id,
       productName: product?.product_name || null,
       consentVersion: row.consent_version,
@@ -408,9 +459,9 @@ export function createInterestService({ db, config, now, identity }) {
       }
       db.prepare(
         `INSERT INTO product_view_events
-          (event_id, uid, member_id, consent_version, product_id, topic_id, action, occurred_at,
+          (event_id, uid, member_id, consent_version, product_id, topic_id, category, action, occurred_at,
            business_date, counted, reason, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'view', ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'view', ?, ?, ?, ?, ?)`,
       ).run(
         eventId,
         uid,
@@ -418,6 +469,7 @@ export function createInterestService({ db, config, now, identity }) {
         userRow.consent_version,
         product.product_id,
         product.topic_id,
+        product.category || '',
         occurredAt,
         businessDate,
         counted ? 1 : 0,
@@ -427,9 +479,9 @@ export function createInterestService({ db, config, now, identity }) {
       if (counted) {
         db.prepare(
           `INSERT INTO interest_contributions
-            (dedupe_key, uid, consent_version, member_id, product_id, topic_id, amount,
+            (dedupe_key, uid, consent_version, member_id, product_id, topic_id, category, amount,
              business_date, occurred_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           dedupeKey,
           uid,
@@ -437,6 +489,7 @@ export function createInterestService({ db, config, now, identity }) {
           siteId,
           product.product_id,
           product.topic_id,
+          product.category || '',
           config.productViewWeight,
           businessDate,
           occurredAt,
@@ -450,6 +503,7 @@ export function createInterestService({ db, config, now, identity }) {
         action: 'view',
         topicId: product.topic_id,
         topicLabel: product.topic_label,
+        category: product.category || '',
         productId: product.product_id,
         productName: product.name,
         consentVersion: userRow.consent_version,

@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CONTENT_SITE_IDS,
   CONTENT_SITE_PORTS,
+  DEV_REVIEW_CALLBACK_SECRET,
   DEV_SITE_KEYS,
 } from '../core/defaults.js';
 
@@ -48,6 +49,10 @@ export function loadContentConfig(siteId, overrides = {}) {
     ),
     adsBaseUrl: trimBaseUrl(overrides.adsBaseUrl ?? process.env.ADS_BASE_URL ?? 'http://127.0.0.1:3000'),
     siteKey,
+    reviewCallbackSecret:
+      overrides.reviewCallbackSecret ??
+      process.env.ADS_REVIEW_CALLBACK_SECRET ??
+      DEV_REVIEW_CALLBACK_SECRET,
     sessionDays: 30,
     contentSyncIntervalMs:
       overrides.contentSyncIntervalMs ?? intEnv('CONTENT_SYNC_INTERVAL_MS', 30000),

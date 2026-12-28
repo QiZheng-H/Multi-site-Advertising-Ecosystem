@@ -279,6 +279,98 @@ async function main() {
       await guestContext.close();
     });
 
+    await step('淘宝宝电商管理后台：三类账号、新建并停用账号、平台上下架与审计日志', async () => {
+      const shopAdminContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+      const shopAdminPage = await shopAdminContext.newPage();
+      watchPage(shopAdminPage, 'shop-admin');
+
+      await shopAdminPage.goto(`${tbBase}/admin`, { waitUntil: 'domcontentloaded' });
+      await shopAdminPage.waitForURL((url) => url.pathname === '/login', { timeout: 15000 });
+      assert(
+        new URL(shopAdminPage.url()).searchParams.get('redirect')?.startsWith('/admin'),
+        '访客访问管理后台应先登录并记录返回地址',
+      );
+      await shopAdminPage.locator('.demo-account', { hasText: 'admin@taobaobao.test' }).click();
+      await shopAdminPage.locator('button[type=submit]').first().click();
+      await shopAdminPage.waitForURL((url) => url.pathname === '/admin/overview', { timeout: 15000 });
+      await shopAdminPage.waitForSelector('.ov-kpis');
+      const overviewText = await shopAdminPage.locator('body').innerText();
+      assert(overviewText.includes('电商管理员'), '后台应显示电商管理员身份');
+      assert(overviewText.includes('平台账号'), '管理概览应展示平台账号统计');
+      await screenshot(shopAdminPage, 'e2e-shop-admin-overview.png');
+
+      await shopAdminPage.goto(`${tbBase}/admin/users`, { waitUntil: 'domcontentloaded' });
+      await shopAdminPage.waitForSelector('.au-table');
+      const adminCreatedEmail = 'e2e-admin-created@taobaobao.test';
+      await shopAdminPage.getByRole('button', { name: '＋ 新建账号' }).click();
+      const createModal = shopAdminPage.locator('.au-modal');
+      await createModal.waitFor();
+      await createModal.locator('input[placeholder="例如：小满、山海生活馆"]').fill('E2E 新用户');
+      await createModal.locator('input[type=email]').fill(adminCreatedEmail);
+      await createModal.locator('input[type=password]').fill('e2epass123');
+      await createModal.getByRole('button', { name: '创建账号' }).click();
+      await shopAdminPage.waitForSelector('.au-modal', { state: 'detached', timeout: 15000 });
+      const createdUserRow = shopAdminPage.locator('.au-table tbody tr').filter({ hasText: adminCreatedEmail });
+      await createdUserRow.waitFor({ timeout: 15000 });
+      assert((await createdUserRow.innerText()).includes('用户'), '新账号应显示为用户角色');
+      await screenshot(shopAdminPage, 'e2e-shop-admin-users.png');
+
+      await createdUserRow.getByRole('button', { name: '停用', exact: true }).click();
+      await shopAdminPage.locator('.au-modal').getByRole('button', { name: '确认停用' }).click();
+      await shopAdminPage.waitForSelector('.au-modal', { state: 'detached', timeout: 15000 });
+      await shopAdminPage.waitForFunction(
+        (email) => {
+          const rows = [...document.querySelectorAll('.au-table tbody tr')];
+          const row = rows.find((item) => item.textContent?.includes(email));
+          return Boolean(row && row.textContent?.includes('已停用'));
+        },
+        adminCreatedEmail,
+        { timeout: 15000 },
+      );
+      assert(
+        (await createdUserRow.innerText()).includes('已停用'),
+        '停用操作后账号行应显示已停用',
+      );
+
+      await shopAdminPage.goto(`${tbBase}/admin/logs`, { waitUntil: 'domcontentloaded' });
+      await shopAdminPage.waitForSelector('.al-row');
+      const auditText = await shopAdminPage.locator('body').innerText();
+      assert(auditText.includes('创建账号'), '审计日志应记录创建账号');
+      assert(auditText.includes('更改账号状态'), '审计日志应记录更改账号状态');
+      await screenshot(shopAdminPage, 'e2e-shop-admin-logs.png');
+
+      await shopAdminPage.goto(`${tbBase}/admin/products`, { waitUntil: 'domcontentloaded' });
+      await shopAdminPage.waitForSelector('.ap-table');
+      const adminProductRow = shopAdminPage.locator('.ap-table tbody tr').filter({ hasText: newProductName }).first();
+      await adminProductRow.waitFor({ timeout: 15000 });
+      const productRowText = await adminProductRow.innerText();
+      assert(productRowText.includes('淘宝宝商家'), '管理员应看到商品归属的商家');
+      await adminProductRow.getByRole('button', { name: '平台下架', exact: true }).click();
+      await shopAdminPage.waitForFunction(
+        (name) => {
+          const row = [...document.querySelectorAll('.ap-table tbody tr')].find((item) =>
+            item.textContent?.includes(name),
+          );
+          return Boolean(row && row.textContent?.includes('已下架'));
+        },
+        newProductName,
+        { timeout: 15000 },
+      );
+      await screenshot(shopAdminPage, 'e2e-shop-admin-products.png');
+      await adminProductRow.getByRole('button', { name: '恢复上架', exact: true }).click();
+      await shopAdminPage.waitForFunction(
+        (name) => {
+          const row = [...document.querySelectorAll('.ap-table tbody tr')].find((item) =>
+            item.textContent?.includes(name),
+          );
+          return Boolean(row && row.textContent?.includes('在售'));
+        },
+        newProductName,
+        { timeout: 15000 },
+      );
+      await shopAdminContext.close();
+    });
+
     console.log(`\n浏览器验收通过：${passed.length} / ${passed.length} 项。`);
     if (pageErrors.length) {
       console.log('\n页面脚本错误：');

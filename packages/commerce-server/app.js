@@ -1,11 +1,14 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ApiError, badRequest, forbidden, unauthorized } from '../core/errors.js';
+import { ApiError, badRequest, forbidden, notFound, unauthorized } from '../core/errors.js';
 import { getBearerToken } from '../content-server/bearer.js';
 import { createAuthService } from '../content-server/auth.js';
 import { createAdsClient } from '../content-server/ads-client.js';
 import { createCatalogService } from './catalog.js';
+import { createAdminService } from './admin.js';
+import { createMerchantCampaignService } from './campaigns.js';
+import { timingSafeSame } from '../core/security.js';
 
 const BODY_LIMIT_BYTES = 1024 * 1024;
 const CONTENT_TYPES = {
@@ -113,17 +116,35 @@ function requireMerchant(session) {
   if (session.user.role !== 'merchant') throw forbidden('只有淘宝宝商家操作员可以访问商家后台');
   return session;
 }
+function requireAdmin(session) {
+  requireUser(session);
+  if (session.user.role !== 'admin') throw forbidden('只有淘宝宝电商管理员可以访问管理后台');
+  return session;
+}
+function requireReader(session) {
+  requireUser(session);
+  if (session.user.role !== 'reader') throw forbidden('只有淘宝宝用户账号可以使用该功能');
+  return session;
+}
 
 function registerRoutes(router, services, config) {
-  const { auth, catalog, ads } = services;
+  const { auth, catalog, ads, admin, campaigns } = services;
 
   async function ensureLinked(session) {
     if (session?.kind !== 'user' || !session.userId) return session;
     const row = auth.userRowById(session.userId);
-    if (row && row.role !== 'merchant' && !row.global_uid) {
+    if (row && row.role === 'reader' && !row.global_uid) {
       try { await auth.linkLocalUser(row); } catch { /* local flow continues */ }
     }
     return session;
+  }
+
+  function requireOwnProduct(session, productId) {
+    const product = catalog.getProduct(productId);
+    if (product.ownerUserId !== session.userId) {
+      throw forbidden('只能管理自己名下的商品');
+    }
+    return product;
   }
 
   function syncPayload(product) {
@@ -199,7 +220,13 @@ function registerRoutes(router, services, config) {
 
   router.add('POST', '/api/products/:productId/view', async ({ session, params, body }) => {
     requireUser(session);
-    if (session.user.role === 'merchant') return { counted: false, amount: 0, reason: 'MERCHANT_NOT_A_READER' };
+    if (session.user.role !== 'reader') {
+      return {
+        counted: false,
+        amount: 0,
+        reason: session.user.role === 'merchant' ? 'MERCHANT_NOT_A_READER' : 'ADMIN_NOT_A_READER',
+      };
+    }
     await ensureLinked(session);
     const enriched = await auth.enrichSession(session);
     const eventId = typeof body.eventId === 'string' && body.eventId.trim() ? body.eventId.trim() : null;
@@ -221,12 +248,12 @@ function registerRoutes(router, services, config) {
     }
   });
   router.add('GET', '/api/me/interest', async ({ session }) => {
-    requireUser(session);
+    requireReader(session);
     await ensureLinked(session);
     return ads.getInterest(session.userId);
   });
   router.add('PUT', '/api/me/personalization', async ({ session, body }) => {
-    requireUser(session);
+    requireReader(session);
     await ensureLinked(session);
     const result = await ads.updatePersonalization({ ...body, localUserId: session.userId });
     const row = auth.userRowById(session.userId);
@@ -249,26 +276,35 @@ function registerRoutes(router, services, config) {
       site: catalog.serializeSite(),
       topics: catalog.listTopics(),
       categories: catalog.listCategories(),
-      products: catalog.listProducts({ includeInactive: true, topicId: query.topicId, category: query.category, q: query.q }),
+      products: catalog.listProducts({
+        includeInactive: true,
+        ownerUserId: session.userId,
+        topicId: query.topicId,
+        category: query.category,
+        q: query.q,
+      }),
     };
   });
   router.add('POST', '/api/merchant/products', async ({ session, body }) => {
     requireMerchant(session);
-    const created = catalog.createProduct(body);
+    const created = catalog.createProduct(body, session.userId);
     return syncProduct(created.productId);
   });
   router.add('PUT', '/api/merchant/products/:productId', async ({ session, params, body }) => {
     requireMerchant(session);
+    requireOwnProduct(session, params.productId);
     catalog.updateProduct(params.productId, body);
     return syncProduct(params.productId);
   });
   router.add('POST', '/api/merchant/products/:productId/status', async ({ session, params, body }) => {
     requireMerchant(session);
+    requireOwnProduct(session, params.productId);
     catalog.setStatus(params.productId, body?.status);
     return syncProduct(params.productId);
   });
   router.add('POST', '/api/merchant/products/:productId/sync', async ({ session, params }) => {
     requireMerchant(session);
+    requireOwnProduct(session, params.productId);
     return syncProduct(params.productId);
   });
   router.add('GET', '/api/merchant/options', async ({ session }) => {
@@ -285,23 +321,95 @@ function registerRoutes(router, services, config) {
   });
   router.add('GET', '/api/merchant/campaigns', async ({ session, query }) => {
     requireMerchant(session);
-    return ads.request('GET', '/api/member/campaigns', { query });
+    return campaigns.listCampaigns(session, query);
   });
   router.add('GET', '/api/merchant/campaigns/:campaignId', async ({ session, params }) => {
     requireMerchant(session);
-    return ads.request('GET', `/api/member/campaigns/${encodeURIComponent(params.campaignId)}`);
+    return campaigns.getCampaign(session, params.campaignId);
   });
   router.add('POST', '/api/merchant/campaigns', async ({ session, body }) => {
     requireMerchant(session);
-    return ads.request('POST', '/api/member/campaigns', { body });
+    return campaigns.createCampaign(session, body);
   });
   router.add('PUT', '/api/merchant/campaigns/:campaignId', async ({ session, params, body }) => {
     requireMerchant(session);
-    return ads.request('PUT', `/api/member/campaigns/${encodeURIComponent(params.campaignId)}`, { body });
+    return campaigns.updateCampaign(session, params.campaignId, body);
   });
   router.add('POST', '/api/merchant/campaigns/:campaignId/submit', async ({ session, params }) => {
     requireMerchant(session);
-    return ads.request('POST', `/api/member/campaigns/${encodeURIComponent(params.campaignId)}/submit`, { body: {} });
+    return campaigns.submitCampaign(session, params.campaignId);
+  });
+
+  // ── ads → ecommerce review callback (server-to-server secret) ────────────
+  router.add('POST', '/api/internal/ad-review-events', ({ req, body }) => {
+    const provided = String(req.headers['x-review-callback-key'] || '');
+    if (!timingSafeSame(provided, String(config.reviewCallbackSecret || ''))) {
+      throw unauthorized('审核回调密钥无效');
+    }
+    return { ok: true, ...campaigns.applyReviewCallback(body?.campaign) };
+  });
+
+  // ── e-commerce admin (Taobaobao local admin session) ─────────────────────
+  const adminActor = (session) => ({ id: session.userId, displayName: session.user.displayName });
+
+  router.add('GET', '/api/admin/overview', ({ session }) => {
+    requireAdmin(session);
+    return admin.getOverview();
+  });
+  router.add('GET', '/api/admin/users', ({ session, query }) => {
+    requireAdmin(session);
+    return admin.listUsers(query);
+  });
+  router.add('POST', '/api/admin/users', ({ session, body }) => {
+    requireAdmin(session);
+    return admin.createUser(body, adminActor(session));
+  });
+  router.add('PATCH', '/api/admin/users/:userId', ({ session, params, body }) => {
+    requireAdmin(session);
+    return admin.updateUser(params.userId, body, adminActor(session));
+  });
+  router.add('POST', '/api/admin/users/:userId/status', ({ session, params, body }) => {
+    requireAdmin(session);
+    return admin.setUserStatus(params.userId, body?.status, adminActor(session));
+  });
+  router.add('POST', '/api/admin/users/:userId/reset-password', ({ session, params, body }) => {
+    requireAdmin(session);
+    return admin.resetUserPassword(params.userId, body?.password, adminActor(session));
+  });
+  router.add('GET', '/api/admin/products', ({ session, query }) => {
+    requireAdmin(session);
+    return admin.listProducts(query);
+  });
+  router.add('POST', '/api/admin/products/:productId/status', async ({ session, params, body }) => {
+    requireAdmin(session);
+    const before = catalog.getProduct(params.productId);
+    catalog.setStatus(params.productId, body?.status);
+    const result = await syncProduct(params.productId);
+    admin.recordAudit({
+      actor: adminActor(session),
+      action: 'PRODUCT_STATUS',
+      targetType: 'product',
+      targetId: params.productId,
+      summary: `将商品「${before.name}」设为${body?.status === 'active' ? '上架' : '下架'}`,
+    });
+    return result;
+  });
+  router.add('POST', '/api/admin/products/:productId/sync', async ({ session, params }) => {
+    requireAdmin(session);
+    const before = catalog.getProduct(params.productId);
+    const result = await syncProduct(params.productId);
+    admin.recordAudit({
+      actor: adminActor(session),
+      action: 'PRODUCT_SYNC',
+      targetType: 'product',
+      targetId: params.productId,
+      summary: `重试同步商品「${before.name}」：${result.synced ? '成功' : '失败'}`,
+    });
+    return result;
+  });
+  router.add('GET', '/api/admin/audit-logs', ({ session, query }) => {
+    requireAdmin(session);
+    return { logs: admin.listAuditLogs(query.limit) };
   });
 }
 
@@ -311,7 +419,9 @@ export function createCommerceServer({ db, config, now = () => new Date(), servi
     const ads = createAdsClient({ config });
     const auth = createAuthService({ db, config, now, ads });
     const catalog = createCatalogService({ db, config, now });
-    resolved = { ads, auth, catalog };
+    const admin = createAdminService({ db, catalog, now });
+    const campaigns = createMerchantCampaignService({ db, config, now, ads, catalog });
+    resolved = { ads, auth, catalog, admin, campaigns };
   }
   const router = new Router();
   registerRoutes(router, resolved, config);

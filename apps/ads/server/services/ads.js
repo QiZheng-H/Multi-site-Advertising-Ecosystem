@@ -13,6 +13,7 @@ import {
   endOfBeijingDay,
 } from '../../../../packages/core/time.js';
 import {
+  categoryInterestOf,
   interestOf,
   rankCandidates,
   scoreFallback,
@@ -76,7 +77,7 @@ export function createAdsService({ db, config, now, interest, identity }) {
     const aggregate = interest.decisionAggregate(userRow || null, { nowDate });
     const activity = userRow
       ? interest.recentActivitySummary(userRow.id, { nowDate })
-      : { recentTopicIds: [], recentProductIds: [], recentViews: [] };
+      : { recentTopicIds: [], recentProductIds: [], recentCategoryIds: [], recentViews: [] };
     const frequencyKey = enabled ? `user:${userRow.id}` : `site:${siteId}:${siteSessionId || 'none'}`;
     const feedbackSubject = userRow
       ? { type: 'user', key: String(userRow.id) }
@@ -176,7 +177,8 @@ export function createAdsService({ db, config, now, interest, identity }) {
                 c.frequency_per_day, c.priority, c.creative_version,
                 m.name AS advertiser_name, m.kind AS member_kind, m.status AS member_status,
                 t.label AS topic_label,
-                p.name AS product_name, p.status AS product_status, p.topic_id AS product_topic_id,
+                p.name AS product_name, p.category AS product_category, p.status AS product_status,
+                p.topic_id AS product_topic_id,
                 p.landing_url AS product_landing_url, p.image_url AS product_image_url,
                 cc.id AS creative_id, cc.slot_id, cc.title, cc.body, cc.cta_text, cc.landing_url,
                 cc.image_url
@@ -235,14 +237,22 @@ export function createAdsService({ db, config, now, interest, identity }) {
     }
 
     const candidateTopicIds = [...new Set(basic.filter((x) => x.blockingReasons.length === 0).map((x) => x.row.topic_id))];
+    const candidateCategories = [
+      ...new Set(basic.filter((x) => x.blockingReasons.length === 0).map((x) => x.row.product_category).filter(Boolean)),
+    ];
     const customizedMode =
       context.personalizationEnabled &&
-      candidateTopicIds.some((topicId) => interestOf(context.profile, topicId) >= config.interestThreshold);
+      (candidateTopicIds.some((topicId) => interestOf(context.profile, topicId) >= config.interestThreshold) ||
+        candidateCategories.some(
+          (category) => categoryInterestOf(context.profile, category) >= config.interestThreshold,
+        ));
 
     const candidates = basic.map(({ row, blockingReasons, usage, remainingBudget }) => {
       const blocking = [...blockingReasons];
       if (customizedMode) {
-        if (interestOf(context.profile, row.topic_id) < config.interestThreshold) {
+        const topicMatches = interestOf(context.profile, row.topic_id) >= config.interestThreshold;
+        const typeMatches = categoryInterestOf(context.profile, row.product_category) >= config.interestThreshold;
+        if (!topicMatches && !typeMatches) {
           blocking.push(`兴趣分不足 ${config.interestThreshold.toFixed(2)}`);
         }
       } else if (row.topic_id !== topic) {
@@ -255,14 +265,17 @@ export function createAdsService({ db, config, now, interest, identity }) {
         }
       }
       const topicInterest = context.personalizationEnabled ? interestOf(context.profile, row.topic_id) : 0;
-      const recentTopic = context.activity.recentTopicIds.includes(row.topic_id);
-      const sameProductViewed = context.activity.recentProductIds.includes(row.product_id);
+      const categoryInterest = context.personalizationEnabled
+        ? categoryInterestOf(context.profile, row.product_category)
+        : 0;
+      const recentCategory = Boolean(row.product_category) &&
+        (context.activity.recentCategoryIds || []).includes(row.product_category);
       const score = customizedMode
         ? scorePersonalized({
             interest: topicInterest,
-            recentTopic,
+            categoryInterest,
+            recentCategory,
             priority: row.priority,
-            sameProductViewed,
             weights: config.weights,
           })
         : scoreFallback({ priority: row.priority, weights: config.weights });
@@ -275,6 +288,7 @@ export function createAdsService({ db, config, now, interest, identity }) {
         advertiserName: row.advertiser_name,
         productId: row.product_id,
         productName: row.product_name,
+        category: row.product_category || '',
         topicId: row.topic_id,
         topicLabel: row.topic_label,
         priority: row.priority,
@@ -289,9 +303,9 @@ export function createAdsService({ db, config, now, interest, identity }) {
         personalized: customizedMode,
         score: {
           ...score,
-          recentTopic,
-          sameProductViewed,
           topicInterest,
+          categoryInterest,
+          recentCategory,
         },
         creative: {
           id: row.creative_id,
@@ -325,17 +339,28 @@ export function createAdsService({ db, config, now, interest, identity }) {
   function buildReasons(candidate, context, personalizedMode) {
     const reasons = [];
     if (personalizedMode) {
+      const categoryProfile = context.profile.categories?.[candidate.category];
       const topicProfile = context.profile.topics?.[candidate.topicId];
-      if (topicProfile && topicProfile.raw > 0) {
+      const hasCategoryInterest = categoryProfile && categoryProfile.raw > 0;
+      const hasTopicInterest = topicProfile && topicProfile.raw > 0;
+      if (hasCategoryInterest && hasTopicInterest) {
+        reasons.push(
+          `你近期在淘宝宝浏览过「${candidate.category}」类商品（同类型兴趣 ${categoryProfile.interest.toFixed(2)}），` +
+            `也浏览过「${candidate.topicLabel}」类商品（主题兴趣 ${topicProfile.interest.toFixed(2)}），优先推荐同类型产品`,
+        );
+      } else if (hasCategoryInterest) {
+        reasons.push(
+          `你近期在淘宝宝浏览过「${candidate.category}」类商品，同类型兴趣 ${categoryProfile.interest.toFixed(2)}，优先推荐同类型产品`,
+        );
+      } else if (hasTopicInterest) {
         reasons.push(
           `你近期在淘宝宝浏览过「${candidate.topicLabel}」类商品，形成了 ${topicProfile.interest.toFixed(2)} 的主题兴趣`,
         );
-        if (topicProfile.manualWeight) {
-          reasons.push('该主题兴趣包含管理员人工调整量');
-        }
       }
-      if (candidate.score.recentTopic) reasons.push('最近 24 小时有该主题的计分浏览');
-      if (candidate.score.sameProductViewed) reasons.push('近 24 小时浏览过本计划绑定的商品');
+      if (hasTopicInterest && topicProfile.manualWeight) {
+        reasons.push('该主题兴趣包含管理员人工调整量');
+      }
+      if (candidate.score.recentCategory) reasons.push('最近 24 小时浏览过同类型商品');
       if (reasons.length === 0) reasons.push('按商品兴趣为你推荐');
     } else {
       reasons.push(`当前页面主题为「${candidate.topicLabel}」，与广告主题匹配`);
@@ -373,6 +398,7 @@ export function createAdsService({ db, config, now, interest, identity }) {
       slotId: candidate.creative.slotId,
       productId: candidate.productId,
       productName: candidate.productName,
+      productCategory: candidate.category,
       title: candidate.creative.title,
       body: candidate.creative.body,
       ctaText: candidate.creative.ctaText,
@@ -397,6 +423,7 @@ export function createAdsService({ db, config, now, interest, identity }) {
         campaignName: candidate.campaignName,
         productId: candidate.productId,
         productName: candidate.productName,
+        productCategory: candidate.category,
         topicId: candidate.topicId,
         topicLabel: candidate.topicLabel,
         title: candidate.creative.title,
@@ -679,6 +706,7 @@ export function createAdsService({ db, config, now, interest, identity }) {
               campaignName: candidate.campaignName,
               productId: candidate.productId,
               productName: candidate.productName,
+              category: candidate.category,
               score: candidate.score,
               reasons: reservation.delivery.reasons,
               creativeVersion: candidate.creativeVersion,
@@ -1228,6 +1256,7 @@ export function createAdsService({ db, config, now, interest, identity }) {
             advertiserName: winner.advertiserName,
             productId: winner.productId,
             productName: winner.productName,
+            category: winner.category,
             topicId: winner.topicId,
             topicLabel: winner.topicLabel,
             score: winner.score,

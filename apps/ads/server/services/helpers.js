@@ -7,7 +7,7 @@ export const BACKOFFICE_CONTEXT = 'admin';
 export const ROLE_LABELS = {
   reader: '读者',
   merchant: '商家操作员',
-  advertiser: '广告投放商',
+  advertiser: '电商广告会员（只读）',
   publisher: '广告位提供者',
   admin: '系统管理员',
 };

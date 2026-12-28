@@ -73,18 +73,13 @@ async function load(): Promise<void> {
   }
 }
 
-async function act(action: 'submit' | 'pause' | 'resume'): Promise<void> {
+async function act(action: 'pause' | 'resume'): Promise<void> {
   if (!campaign.value || actionBusy.value) return;
   actionBusy.value = true;
   try {
     const name = campaign.value.name;
-    if (action === 'submit') {
-      await apiPost('admin', `/api/campaigns/${campaignId}/submit`, {});
-      toast(`「${name}」已提交审核`, 'success');
-    } else {
-      await apiPost('admin', `/api/campaigns/${campaignId}/${action}`, {});
-      toast(`「${name}」已${action === 'pause' ? '暂停' : '恢复'}投放`, 'success');
-    }
+    await apiPost('admin', `/api/campaigns/${campaignId}/${action}`, {});
+    toast(`「${name}」已${action === 'pause' ? '暂停' : '恢复'}投放`, 'success');
     await load();
   } catch (err) {
     toast(errorMessage(err), 'error');
@@ -121,24 +116,6 @@ onMounted(load);
           <RouterLink v-if="hasReviewAction" to="/admin/reviews" class="btn btn-primary">
             <AdminIcon name="reviews" :size="16" /> 去审核
           </RouterLink>
-          <template v-if="isAdvertiser">
-            <RouterLink
-              v-if="campaign.permissions?.canEdit"
-              :to="`/admin/campaigns/${campaign.id}/edit`"
-              class="btn"
-            >
-              编辑计划
-            </RouterLink>
-            <button
-              v-if="campaign.permissions?.canSubmit"
-              type="button"
-              class="btn btn-primary"
-              :disabled="actionBusy"
-              @click="act('submit')"
-            >
-              提交审核
-            </button>
-          </template>
           <button
             v-if="campaign.permissions?.canPause"
             type="button"
@@ -175,6 +152,10 @@ onMounted(load);
     </div>
 
     <template v-else-if="campaign">
+      <div v-if="isAdvertiser" class="alert-banner info">
+        <AdminIcon name="shield" :size="17" />
+        <div>当前账号只读：广告由淘宝宝电商系统统一创建、修改并推送审核。如需调整计划，请商家登录淘宝宝商家后台。</div>
+      </div>
       <section class="surface-card campaign-hero">
         <div class="hero-main">
           <div class="hero-tags">
@@ -217,7 +198,7 @@ onMounted(load);
       <div v-if="campaign.effectiveStatus === 'PENDING_REVIEW'" class="alert-banner info">
         <AdminIcon name="clock" :size="17" />
         <div>
-          {{ isAdvertiser ? '计划正在等待平台管理员审核，审核通过后才会参与推荐。' : '计划等待审核。管理员可在审核队列中查看素材和落地页并做出决定。' }}
+          {{ isAdvertiser ? '计划由淘宝宝电商系统推送，正在等待平台管理员审核；审核通过后才会参与推荐。' : '计划等待审核。管理员可在审核队列中查看素材和落地页并做出决定。' }}
         </div>
       </div>
       <div v-if="campaign.effectiveStatus === 'PAUSED'" class="alert-banner">

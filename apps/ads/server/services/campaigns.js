@@ -159,7 +159,7 @@ export function createCampaignService({ db, config, now }) {
         role: 'advertiser',
         memberId: session.memberId,
         id: null,
-        displayName: '淘宝宝商家',
+        displayName: '淘宝宝电商系统',
       };
     }
     const user = session?.user || {};
@@ -172,6 +172,13 @@ export function createCampaignService({ db, config, now }) {
     };
   }
 
+  function requireMemberWriter(session) {
+    if (session?.context !== 'member' || session.memberId !== 'taobaobao') {
+      throw forbidden('广告计划只能由淘宝宝电商系统统一推送，广告平台后台仅负责审核和投放管理');
+    }
+    return actorOf(session);
+  }
+
   function assertCampaignAccess(session, { admin = false } = {}) {
     if (session?.context === 'member') {
       if (session.memberId !== 'taobaobao') throw forbidden('只有淘宝宝会员可以管理商品广告');
@@ -180,7 +187,7 @@ export function createCampaignService({ db, config, now }) {
     requireBackoffice(session, admin ? ['admin'] : ['admin', 'advertiser']);
     const actor = actorOf(session);
     if (actor.role === 'advertiser' && actor.memberId !== 'taobaobao') {
-      throw forbidden('广告投放商必须绑定淘宝宝会员');
+      throw forbidden('电商广告会员必须绑定淘宝宝会员');
     }
     return actor;
   }
@@ -244,8 +251,8 @@ export function createCampaignService({ db, config, now }) {
 
   function permissionsFor(session, row) {
     const actor = actorOf(session);
-    const isAdmin = actor.role === 'admin';
-    const isOwner = actor.role === 'advertiser' && actor.memberId === row.member_id;
+    const isAdmin = session?.context !== 'member' && actor.role === 'admin';
+    const isOwner = session?.context === 'member' && actor.memberId === row.member_id;
     return {
       canEdit: isOwner,
       canSubmit: isOwner && ['DRAFT', 'REJECTED'].includes(row.review_status),
@@ -285,6 +292,8 @@ export function createCampaignService({ db, config, now }) {
       frequencyPerDay: row.frequency_per_day,
       priority: row.priority,
       creativeVersion: row.creative_version,
+      reviewRevision: row.review_revision,
+      sourceRef: row.source_ref || null,
       rejectionNote: row.rejection_note,
       submittedAt: row.submitted_at,
       approvedAt: row.approved_at,
@@ -306,7 +315,7 @@ export function createCampaignService({ db, config, now }) {
       .map((review) => ({
         id: review.id,
         actorId: review.actor_id,
-        actorName: review.actor_name || (review.actor_role === 'member' ? '淘宝宝商家' : '系统'),
+        actorName: review.actor_name || (review.actor_role === 'member' ? '淘宝宝电商系统' : '系统'),
         actorRole: review.actor_role,
         action: review.action,
         note: review.note,
@@ -426,8 +435,17 @@ export function createCampaignService({ db, config, now }) {
   }
 
   function createCampaign(session, input) {
-    const actor = assertCampaignAccess(session);
-    if (actor.role !== 'advertiser') throw forbidden('只有广告投放商或淘宝宝会员可以创建广告计划');
+    const actor = requireMemberWriter(session);
+    const sourceRef =
+      typeof input?.sourceRef === 'string' && input.sourceRef.trim()
+        ? input.sourceRef.trim().slice(0, 160)
+        : null;
+    if (sourceRef) {
+      const existing = db
+        .prepare('SELECT id FROM campaigns WHERE member_id = ? AND source_ref = ?')
+        .get('taobaobao', sourceRef);
+      if (existing) return getCampaign(session, existing.id);
+    }
     const data = validateCampaignInput(db, input, config);
     const nowIso = now().toISOString();
     let campaignId;
@@ -438,8 +456,8 @@ export function createCampaignService({ db, config, now }) {
           `INSERT INTO campaigns (name, member_id, product_id, topic_id, review_status, paused, start_at, end_at,
                                   total_budget_cents, spent_cents, impression_reserved_cents, click_reserved_cents,
                                   frequency_per_day, priority, creative_version, rejection_note, submitted_at,
-                                  approved_at, created_by, created_at, updated_at)
-           VALUES (?, 'taobaobao', ?, ?, 'DRAFT', 0, ?, ?, ?, 0, 0, 0, ?, ?, 1, NULL, NULL, NULL, ?, ?, ?)`,
+                                  approved_at, created_by, created_at, updated_at, source_ref)
+           VALUES (?, 'taobaobao', ?, ?, 'DRAFT', 0, ?, ?, ?, 0, 0, 0, ?, ?, 1, NULL, NULL, NULL, ?, ?, ?, ?)`,
         )
         .run(
           data.name,
@@ -453,6 +471,7 @@ export function createCampaignService({ db, config, now }) {
           actor.id ?? null,
           nowIso,
           nowIso,
+          sourceRef,
         );
       campaignId = Number(result.lastInsertRowid);
       writeCreatives(campaignId, data.creatives, nowIso);
@@ -466,7 +485,7 @@ export function createCampaignService({ db, config, now }) {
   }
 
   function updateCampaign(session, campaignId, input) {
-    assertCampaignAccess(session);
+    requireMemberWriter(session);
     const row = requireOwnedCampaign(session, campaignId);
     const data = validateCampaignInput(db, input, config);
     const committed = row.spent_cents + row.impression_reserved_cents + row.click_reserved_cents;
@@ -483,6 +502,7 @@ export function createCampaignService({ db, config, now }) {
     let submittedAt = row.submitted_at;
     let approvedAt = row.approved_at;
     let rejectionNote = row.rejection_note;
+    let reviewRevision = row.review_revision;
     let actionNote = '修改投放计划草稿';
     let action = 'UPDATED';
 
@@ -506,6 +526,7 @@ export function createCampaignService({ db, config, now }) {
       action = 'UPDATED_AFTER_REJECTION';
       actionNote = '驳回后修改，可重新提交审核';
     }
+    if (nextReviewStatus !== row.review_status) reviewRevision += 1;
 
     const version = row.creative_version + (changed ? 1 : 0);
     db.exec('BEGIN IMMEDIATE');
@@ -514,7 +535,7 @@ export function createCampaignService({ db, config, now }) {
         `UPDATE campaigns
          SET name = ?, product_id = ?, topic_id = ?, review_status = ?, paused = ?, start_at = ?, end_at = ?,
              total_budget_cents = ?, frequency_per_day = ?, priority = ?, creative_version = ?,
-             rejection_note = ?, submitted_at = ?, approved_at = ?, updated_at = ?
+             rejection_note = ?, submitted_at = ?, approved_at = ?, review_revision = ?, updated_at = ?
          WHERE id = ?`,
       ).run(
         data.name,
@@ -531,6 +552,7 @@ export function createCampaignService({ db, config, now }) {
         rejectionNote,
         submittedAt,
         approvedAt,
+        reviewRevision,
         nowIso,
         campaignId,
       );
@@ -545,7 +567,7 @@ export function createCampaignService({ db, config, now }) {
   }
 
   function submitCampaign(session, campaignId) {
-    assertCampaignAccess(session);
+    requireMemberWriter(session);
     const row = requireOwnedCampaign(session, campaignId);
     if (row.review_status === 'APPROVED') throw conflict('ALREADY_APPROVED', '计划已通过审核');
     if (row.review_status === 'PENDING_REVIEW') throw conflict('ALREADY_PENDING', '计划已在审核中');
@@ -575,7 +597,7 @@ export function createCampaignService({ db, config, now }) {
     try {
       db.prepare(
         `UPDATE campaigns SET review_status = 'PENDING_REVIEW', paused = 0, submitted_at = ?,
-         rejection_note = NULL, updated_at = ? WHERE id = ?`,
+         rejection_note = NULL, review_revision = review_revision + 1, updated_at = ? WHERE id = ?`,
       ).run(nowIso, nowIso, campaignId);
       logReview(campaignId, session, 'SUBMITTED', '提交审核', row.creative_version, nowIso);
       db.exec('COMMIT');
@@ -627,13 +649,13 @@ export function createCampaignService({ db, config, now }) {
       if (decision === 'APPROVE') {
         db.prepare(
           `UPDATE campaigns SET review_status = 'APPROVED', paused = 0, approved_at = ?, rejection_note = NULL,
-           updated_at = ? WHERE id = ?`,
+           review_revision = review_revision + 1, updated_at = ? WHERE id = ?`,
         ).run(nowIso, nowIso, campaignId);
         logReview(campaignId, session, 'APPROVED', note || '商品、素材、落地页与投放范围检查通过', row.creative_version, nowIso);
       } else {
         db.prepare(
           `UPDATE campaigns SET review_status = 'REJECTED', paused = 0, approved_at = NULL, rejection_note = ?,
-           updated_at = ? WHERE id = ?`,
+           review_revision = review_revision + 1, updated_at = ? WHERE id = ?`,
         ).run(note, nowIso, campaignId);
         logReview(campaignId, session, 'REJECTED', note, row.creative_version, nowIso);
       }
@@ -646,7 +668,11 @@ export function createCampaignService({ db, config, now }) {
   }
 
   function setPaused(session, campaignId, input = {}) {
-    assertCampaignAccess(session);
+    if (session?.context === 'member') {
+      if (session.memberId !== 'taobaobao') throw forbidden('只有淘宝宝会员可以管理商品广告');
+    } else {
+      requireBackoffice(session, ['admin']);
+    }
     const row = requireOwnedCampaign(session, campaignId);
     if (row.review_status !== 'APPROVED') {
       throw conflict('NOT_APPROVED', '只有审核通过的计划可以暂停或恢复');
