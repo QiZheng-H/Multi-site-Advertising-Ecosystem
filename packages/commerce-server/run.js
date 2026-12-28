@@ -8,10 +8,12 @@ export function startCommerceSite() {
   const siteId = 'taobaobao';
   const config = loadContentConfig(siteId);
   const db = openDatabase(config.databasePath);
-  if (config.seedIfEmpty && db.prepare('SELECT COUNT(*) AS c FROM users').get().c === 0) {
+  if (config.seedIfEmpty) {
     const result = seedDatabase(db, { now: new Date() });
     if (result.seeded) {
       console.log(`[seed] 淘宝宝本地库已初始化：${result.summary.products} 件商品、${result.summary.users} 个本地账号。`);
+    } else if (result.ensured?.admins > 0) {
+      console.log('[seed] 淘宝宝本地库已补充电商管理员演示账号 admin@taobaobao.test。');
     }
   }
   const { server, services } = createCommerceServer({ db, config });
@@ -29,6 +31,7 @@ export function startCommerceSite() {
     console.log('淘宝宝 · 电商 已启动（taobaobao）');
     console.log(`  首页       ${config.publicBaseUrl}/`);
     console.log(`  商家后台   ${config.publicBaseUrl}/merchant`);
+    console.log(`  管理后台   ${config.publicBaseUrl}/admin`);
     console.log(`  本机监听   http://${config.host}:${config.port}`);
     console.log(`  本地数据库 ${config.databasePath}`);
     console.log(`  广告服务   ${config.adsBaseUrl}`);

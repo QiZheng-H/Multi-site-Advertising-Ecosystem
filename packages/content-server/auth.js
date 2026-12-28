@@ -37,7 +37,15 @@ export function createAuthService({ db, config, now, ads }) {
       email: row.email,
       displayName: row.display_name,
       role: row.role || 'reader',
-      roleLabel: row.role === 'merchant' ? '商家操作员' : '读者',
+      roleLabel:
+        row.role === 'merchant'
+          ? '电商商家'
+          : row.role === 'admin'
+            ? '电商管理员'
+            : config.siteId === 'taobaobao'
+              ? '用户'
+              : '读者',
+      status: row.status || 'active',
       memberId: config.siteId,
       organizationId: null,
       organizationName: null,
@@ -69,6 +77,7 @@ export function createAuthService({ db, config, now, ads }) {
       db.prepare('DELETE FROM sessions WHERE session_id = ?').run(row.session_id);
       return null;
     }
+    if (row.kind === 'user' && (row.status === 'disabled' || !row.local_user_id)) return null;
     return {
       id: row.session_id,
       context: config.siteId,
@@ -121,8 +130,8 @@ export function createAuthService({ db, config, now, ads }) {
 
   async function linkLocalUser(userRow) {
     if (!(userRow.local_user_id > 0)) throw new Error('invalid local user');
-    if (userRow.role === 'merchant') {
-      // Merchant operators are Taobaobao-local only; they are not readers and
+    if (userRow.role !== 'reader') {
+      // Merchant and e-commerce admin accounts are Taobaobao-local only; they
       // do not get a cross-site advertising identity.
       return { linked: false, status: 'LOCAL_ONLY', prefs: fallbackPrefs(userRow) };
     }
@@ -163,6 +172,9 @@ export function createAuthService({ db, config, now, ads }) {
     if (!userRow || !verifyPassword(password, userRow.password_hash)) {
       throw new ApiError(401, 'INVALID_CREDENTIALS', '邮箱或密码不正确');
     }
+    if (userRow.status === 'disabled') {
+      throw new ApiError(403, 'ACCOUNT_DISABLED', '该账号已被电商管理员停用，请联系商城管理员');
+    }
     const { token, id } = createSessionRow({
       kind: 'user',
       localUserId: userRow.local_user_id,
@@ -193,7 +205,7 @@ export function createAuthService({ db, config, now, ads }) {
     const userRow = userRowById(session.userId);
     if (!userRow) return session;
     let prefs = fallbackPrefs(userRow);
-    if (userRow.role === 'merchant') {
+    if (userRow.role !== 'reader') {
       return { ...session, user: serializeLocalUser({ ...userRow }, prefs) };
     }
     if (!userRow.global_uid) {

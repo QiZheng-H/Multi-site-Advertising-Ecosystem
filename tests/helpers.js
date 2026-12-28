@@ -130,6 +130,17 @@ export async function createTestEnvironment(options = {}) {
     return result.data.token;
   }
 
+  async function loginShopAdmin(password = 'admin123') {
+    const result = await call('taobaobao', '/api/auth/login', {
+      method: 'POST',
+      body: { site: 'taobaobao', email: 'admin@taobaobao.test', password },
+    });
+    if (result.status !== 200) {
+      throw new Error(`shop admin login failed: ${result.status} ${JSON.stringify(result.data)}`);
+    }
+    return result.data.token;
+  }
+
   async function adminLogin(identifier = 'admin', password) {
     const identifierText = String(identifier);
     const email = identifierText.includes('@')
@@ -200,6 +211,7 @@ export async function createTestEnvironment(options = {}) {
     adminLogin,
     login,
     loginMerchant,
+    loginShopAdmin,
     guest,
     siteApi,
     withSiteHeaders,

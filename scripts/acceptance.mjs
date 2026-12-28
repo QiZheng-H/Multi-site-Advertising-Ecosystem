@@ -122,14 +122,24 @@ async function run() {
     });
     assert.equal(draft.status, 200);
     assert.equal(draft.data.reviewStatus, 'DRAFT');
-    await env.call('taobaobao', `/api/merchant/campaigns/${draft.data.id}/submit`, { method: 'POST', token: merchant, body: {} });
+    assert.equal(draft.data.platformCampaignId, null);
+    const submitted = await env.call('taobaobao', `/api/merchant/campaigns/${draft.data.id}/submit`, {
+      method: 'POST', token: merchant, body: {},
+    });
+    assert.equal(submitted.status, 200);
+    const platformId = submitted.data.platformCampaignId;
+    assert.ok(platformId > 0);
+    const localApproved = env.sites.taobaobao.db
+      .prepare('SELECT review_status FROM merchant_campaigns WHERE id = ?')
+      .get(draft.data.id);
+    assert.equal(localApproved.review_status, 'PENDING_REVIEW');
     const previewBefore = await env.call('ads', '/api/admin/preview', {
       method: 'POST', token: admin,
       body: { userId: 1, siteId: 'bilili', slotId: 'bilili_feed', contentId: 'bili_culture_1' },
     });
-    const candidate = previewBefore.data.candidates.find((item) => item.campaignId === draft.data.id);
+    const candidate = previewBefore.data.candidates.find((item) => item.campaignId === platformId);
     assert.equal(candidate.eligible, false);
-    const review = await env.call('ads', `/api/campaigns/${draft.data.id}/review`, {
+    const review = await env.call('ads', `/api/campaigns/${platformId}/review`, {
       method: 'POST', token: admin, body: { decision: 'APPROVE', note: '验收通过' },
     });
     assert.equal(review.data.reviewStatus, 'APPROVED');
@@ -137,7 +147,7 @@ async function run() {
       method: 'POST', token: admin,
       body: { userId: 1, siteId: 'bilili', slotId: 'bilili_feed', contentId: 'bili_culture_1' },
     });
-    assert.equal(previewAfter.data.winner.campaignId, draft.data.id);
+    assert.equal(previewAfter.data.winner.campaignId, platformId);
     ok('商家新增商品并同步；创建草稿并提交；待审核不投放；管理员通过后成为文化主题首选广告');
 
     console.log('\n[5] 角色权限范围');
@@ -151,7 +161,11 @@ async function run() {
     assert.equal((await env.call('ads', '/api/reports?siteId=weibobo', { token: pubBili })).status, 403);
     assert.equal((await env.call('ads', '/api/admin/members', { token: pubBili })).status, 403);
     assert.equal((await env.call('ads', '/api/admin/interest-profiles', { token: advertiser })).status, 403);
-    ok('广告投放商仅淘宝宝、广告位提供者仅本媒体、管理员可看全局');
+    const directCreate = await env.call('ads', '/api/campaigns', {
+      method: 'POST', token: advertiser, body: {},
+    });
+    assert.equal(directCreate.status, 403);
+    ok('电商广告会员只能只读查看淘宝宝数据、广告位提供者仅本媒体、管理员可看全局，后台直接建广告被拒绝');
 
     console.log(`\n验收通过：${passed.length} / ${passed.length} 项。`);
   } finally {

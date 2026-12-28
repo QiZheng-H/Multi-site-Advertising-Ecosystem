@@ -425,9 +425,13 @@ test('商家推广商品 → 草稿 → 待审核 → 管理员通过 → 进入
         slotId, title: '文化手账联名款', body: '把读过的书和走过的路留在纸上。', ctaText: '去淘宝宝看看', imageUrl: '',
       })),
     };
+    const adsCampaignsBefore = env.adsDb.prepare('SELECT COUNT(*) AS c FROM campaigns').get().c;
     const draft = await env.call('taobaobao', '/api/merchant/campaigns', { method: 'POST', token: merchant, body });
     assert.equal(draft.status, 200);
     assert.equal(draft.data.reviewStatus, 'DRAFT');
+    assert.equal(draft.data.platformCampaignId, null, '电商草稿尚未推送广告平台');
+    assert.equal(env.adsDb.prepare('SELECT COUNT(*) AS c FROM campaigns').get().c, adsCampaignsBefore,
+      '在淘宝宝保存草稿不应创建广告平台计划');
     assert.equal(draft.data.productId, productId);
     assert.equal(draft.data.topicId, 'culture');
     assert.equal(draft.data.creatives.length, 4);
@@ -438,28 +442,40 @@ test('商家推广商品 → 草稿 → 待审核 → 管理员通过 → 进入
     const submitted = await env.call('taobaobao', `/api/merchant/campaigns/${draft.data.id}/submit`, {
       method: 'POST', token: merchant, body: {},
     });
+    assert.equal(submitted.status, 200);
     assert.equal(submitted.data.reviewStatus, 'PENDING_REVIEW');
+    assert.equal(submitted.data.id, draft.data.id, '商家侧始终使用淘宝宝广告单编号');
+    const platformId = submitted.data.platformCampaignId;
+    assert.ok(platformId > 0, '统一推送成功后应回写广告平台计划编号');
+    const platformRow = env.adsDb.prepare('SELECT * FROM campaigns WHERE id = ?').get(platformId);
+    assert.equal(platformRow.review_status, 'PENDING_REVIEW');
+    assert.equal(platformRow.source_ref, `taobaobao-merchant-campaign-${draft.data.id}`);
 
     const admin = await env.adminLogin('admin');
     const previewBefore = await env.call('ads', '/api/admin/preview', {
       method: 'POST', token: admin, body: { userId: 3, siteId: 'bilili', slotId: 'bilili_feed', contentId: 'bili_culture_1' },
     });
     assert.equal(previewBefore.status, 200);
-    const pendingCandidate = previewBefore.data.candidates.find((c) => c.campaignId === draft.data.id);
+    const pendingCandidate = previewBefore.data.candidates.find((c) => c.campaignId === platformId);
     assert.ok(pendingCandidate);
     assert.equal(pendingCandidate.eligible, false);
     assert.ok(pendingCandidate.blockingReasons.some((r) => r.includes('待审核')));
 
-    const approved = await env.call('ads', `/api/campaigns/${draft.data.id}/review`, {
+    const approved = await env.call('ads', `/api/campaigns/${platformId}/review`, {
       method: 'POST', token: admin, body: { decision: 'APPROVE', note: '验收通过' },
     });
     assert.equal(approved.status, 200);
     assert.equal(approved.data.reviewStatus, 'APPROVED');
+    const localApproved = env.sites.taobaobao.db
+      .prepare('SELECT review_status, platform_review_revision FROM merchant_campaigns WHERE id = ?')
+      .get(draft.data.id);
+    assert.equal(localApproved.review_status, 'APPROVED', '平台审核结果应自动回调淘宝宝电商系统');
+    assert.equal(localApproved.platform_review_revision, approved.data.reviewRevision);
 
     const previewAfter = await env.call('ads', '/api/admin/preview', {
       method: 'POST', token: admin, body: { userId: 3, siteId: 'bilili', slotId: 'bilili_feed', contentId: 'bili_culture_1' },
     });
-    assert.equal(previewAfter.data.winner.campaignId, draft.data.id);
+    assert.equal(previewAfter.data.winner.campaignId, platformId);
     assert.equal(previewAfter.data.personalizedMode, false);
     assert.equal(previewAfter.data.winner.topicId, 'culture');
 
@@ -468,23 +484,119 @@ test('商家推广商品 → 草稿 → 待审核 → 管理员通过 → 进入
     });
     assert.equal(edited.status, 200);
     assert.equal(edited.data.reviewStatus, 'PENDING_REVIEW', '修改已通过计划自动重新送审');
+    assert.equal(edited.data.platformCampaignId, platformId);
     assert.equal(edited.data.approvedAt, null);
 
-    const missingReason = await env.call('ads', `/api/campaigns/${draft.data.id}/review`, {
+    const missingReason = await env.call('ads', `/api/campaigns/${platformId}/review`, {
       method: 'POST', token: admin, body: { decision: 'REJECT' },
     });
     assert.equal(missingReason.status, 400, '驳回必须填写原因');
-    const rejected = await env.call('ads', `/api/campaigns/${draft.data.id}/review`, {
+    const rejected = await env.call('ads', `/api/campaigns/${platformId}/review`, {
       method: 'POST', token: admin, body: { decision: 'REJECT', note: '素材文案需补充规格信息' },
     });
     assert.equal(rejected.status, 200);
     assert.equal(rejected.data.reviewStatus, 'REJECTED');
     assert.equal(rejected.data.rejectionNote, '素材文案需补充规格信息');
+    assert.equal(
+      env.sites.taobaobao.db.prepare('SELECT review_status FROM merchant_campaigns WHERE id = ?').get(draft.data.id).review_status,
+      'REJECTED',
+      '驳回结果应回传淘宝宝电商系统',
+    );
+    const revised = await env.call('taobaobao', `/api/merchant/campaigns/${draft.data.id}`, {
+      method: 'PUT', token: merchant, body: { ...body, name: '文化手账联名款 · 驳回后修改' },
+    });
+    assert.equal(revised.status, 200);
+    assert.equal(revised.data.reviewStatus, 'DRAFT', '驳回后修改应回到电商本地草稿');
+    const afterLocalEdit = await env.call('taobaobao', '/api/merchant/campaigns', { token: merchant });
+    assert.equal(
+      afterLocalEdit.data.items.find((item) => item.id === draft.data.id).reviewStatus,
+      'DRAFT',
+      '列表刷新不得用平台的旧驳回快照覆盖尚未推送的本地修改',
+    );
     const resubmitted = await env.call('taobaobao', `/api/merchant/campaigns/${draft.data.id}/submit`, {
       method: 'POST', token: merchant, body: {},
     });
     assert.equal(resubmitted.status, 200);
     assert.equal(resubmitted.data.reviewStatus, 'PENDING_REVIEW', '驳回后修改可重新提交');
+  });
+});
+
+test('审核回调幂等且防乱序；淘宝宝暂时不可达时出站队列会重试', async () => {
+  await withEnv(async (env) => {
+    const merchant = await env.loginMerchant();
+    const admin = await env.adminLogin('admin');
+    const body = {
+      name: '审核回调可靠性测试', productId: TEST_PRODUCT_ID,
+      startAt: '2026-12-16', endAt: '2026-12-30', totalBudgetCents: 100000,
+      frequencyPerDay: 3, priority: 0.5,
+      creatives: [{ slotId: 'bilili_feed', title: '回调测试素材', body: '用于验证审核结果异步回调与重试。', ctaText: '去看看' }],
+    };
+    const makePending = async (name) => {
+      const draft = await env.call('taobaobao', '/api/merchant/campaigns', {
+        method: 'POST', token: merchant, body: { ...body, name },
+      });
+      assert.equal(draft.status, 200);
+      const submitted = await env.call('taobaobao', `/api/merchant/campaigns/${draft.data.id}/submit`, {
+        method: 'POST', token: merchant, body: {},
+      });
+      assert.equal(submitted.status, 200);
+      return { localId: draft.data.id, platformId: submitted.data.platformCampaignId };
+    };
+
+    const first = await makePending('审核回调可靠性测试 · 幂等');
+    const pendingPlatform = await env.call('ads', `/api/campaigns/${first.platformId}`, { token: admin });
+    assert.equal(pendingPlatform.data.reviewStatus, 'PENDING_REVIEW');
+    const approved = await env.call('ads', `/api/campaigns/${first.platformId}/review`, {
+      method: 'POST', token: admin, body: { decision: 'APPROVE', note: '回调验收通过' },
+    });
+    assert.equal(approved.status, 200);
+    const callbackHeaders = {
+      'X-Review-Callback-Key': env.sites.taobaobao.config.reviewCallbackSecret,
+    };
+    const duplicate = await env.call('taobaobao', '/api/internal/ad-review-events', {
+      method: 'POST', headers: callbackHeaders, body: { eventId: 'duplicate-callback', campaign: approved.data },
+    });
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.data.applied, true, '重复的同一审核版本回调必须幂等');
+    const stale = await env.call('taobaobao', '/api/internal/ad-review-events', {
+      method: 'POST', headers: callbackHeaders, body: { eventId: 'stale-callback', campaign: pendingPlatform.data },
+    });
+    assert.equal(stale.status, 200);
+    assert.equal(stale.data.applied, false);
+    assert.equal(stale.data.reason, 'STALE_REVIEW_EVENT', '旧审核版本不得覆盖已通过状态');
+
+    const second = await makePending('审核回调可靠性测试 · 重试');
+    const originalBaseUrl = env.adsDb.prepare("SELECT base_url FROM members WHERE id = 'taobaobao'").get().base_url;
+    env.adsDb.prepare("UPDATE members SET base_url = 'http://127.0.0.1:1' WHERE id = 'taobaobao'").run();
+    const reviewed = await env.call('ads', `/api/campaigns/${second.platformId}/review`, {
+      method: 'POST', token: admin, body: { decision: 'APPROVE', note: '重试验收通过' },
+    });
+    assert.equal(reviewed.status, 200, '回调地址不可达不应回滚平台审核结果');
+    const callbackRow = env.adsDb
+      .prepare('SELECT status, attempts FROM campaign_review_callbacks WHERE campaign_id = ? ORDER BY id DESC LIMIT 1')
+      .get(second.platformId);
+    assert.equal(callbackRow.status, 'FAILED');
+    assert.ok(callbackRow.attempts >= 1);
+    assert.equal(
+      env.sites.taobaobao.db.prepare('SELECT review_status FROM merchant_campaigns WHERE id = ?').get(second.localId).review_status,
+      'PENDING_REVIEW',
+      '回调失败时淘宝宝保留最近已知状态，不会错误显示为已通过',
+    );
+
+    env.adsDb.prepare("UPDATE members SET base_url = ? WHERE id = 'taobaobao'").run(originalBaseUrl);
+    env.advanceMs(6000);
+    const retried = await env.adsServices.reviewNotifications.deliverPending({ campaignId: second.platformId });
+    assert.equal(retried.delivered, 1);
+    assert.equal(retried.failed, 0);
+    assert.equal(
+      env.sites.taobaobao.db.prepare('SELECT review_status FROM merchant_campaigns WHERE id = ?').get(second.localId).review_status,
+      'APPROVED',
+      '回调地址恢复后，出站队列重试应完成状态回传',
+    );
+    assert.equal(
+      env.adsDb.prepare('SELECT status FROM campaign_review_callbacks WHERE campaign_id = ? ORDER BY id DESC LIMIT 1').get(second.platformId).status,
+      'DELIVERED',
+    );
   });
 });
 
@@ -513,53 +625,73 @@ test('停掉 bilili BFF 不影响 ads、淘宝宝与微博博；其余站点独�
   }
 });
 
-test('服务端广告计划校验：必须绑定商品、外部落地 URL 被拒绝、主题/落地页由商品推导', async () => {
+test('电商统一入口校验：草稿本地保存、无效内容不得进入平台、主题/落地页由商品推导', async () => {
   await withEnv(async (env) => {
-    const advertiser = await env.adminLogin('advertiser');
+    const merchant = await env.loginMerchant();
     const base = {
       name: '校验测试', productId: TEST_PRODUCT_ID,
       startAt: '2026-12-16', endAt: '2026-12-30', totalBudgetCents: 10000,
       frequencyPerDay: 3, priority: 0.5,
       creatives: [{ slotId: 'bilili_feed', title: '测试标题', body: '测试正文', ctaText: '去看看' }],
     };
-    const noProduct = await env.call('ads', '/api/campaigns', {
-      method: 'POST', token: advertiser, body: { ...base, productId: '' },
+    const noProduct = await env.call('taobaobao', '/api/merchant/campaigns', {
+      method: 'POST', token: merchant, body: { ...base, productId: '' },
     });
     assert.equal(noProduct.status, 400);
 
-    const badLanding = await env.call('ads', '/api/campaigns', {
-      method: 'POST', token: advertiser,
+    const badLanding = await env.call('taobaobao', '/api/merchant/campaigns', {
+      method: 'POST', token: merchant,
       body: { ...base, creatives: [{ ...base.creatives[0], landingUrl: 'https://evil.example/x' }] },
     });
     assert.equal(badLanding.status, 400);
     assert.equal(badLanding.data.error.code, 'INVALID_LANDING_URL');
 
-    const badBudget = await env.call('ads', '/api/campaigns', {
-      method: 'POST', token: advertiser, body: { ...base, totalBudgetCents: 21 },
+    const badBudget = await env.call('taobaobao', '/api/merchant/campaigns', {
+      method: 'POST', token: merchant, body: { ...base, totalBudgetCents: 21 },
     });
     assert.equal(badBudget.status, 400);
     assert.equal(badBudget.data.error.code, 'BUDGET_TOO_LOW');
 
-    const badSlot = await env.call('ads', '/api/campaigns', {
-      method: 'POST', token: advertiser,
+    const badSlotDraft = await env.call('taobaobao', '/api/merchant/campaigns', {
+      method: 'POST', token: merchant,
       body: { ...base, creatives: [{ ...base.creatives[0], slotId: 'not_exist_slot' }] },
+    });
+    assert.equal(badSlotDraft.status, 200, '草稿只保存在电商本地，最终广告位由平台推送校验');
+    const badSlot = await env.call('taobaobao', `/api/merchant/campaigns/${badSlotDraft.data.id}/submit`, {
+      method: 'POST', token: merchant, body: {},
     });
     assert.equal(badSlot.status, 400);
     assert.equal(badSlot.data.error.code, 'INVALID_SLOT');
+    const failedRow = env.sites.taobaobao.db
+      .prepare('SELECT review_status, platform_campaign_id FROM merchant_campaigns WHERE id = ?')
+      .get(badSlotDraft.data.id);
+    assert.equal(failedRow.review_status, 'DRAFT');
+    assert.equal(failedRow.platform_campaign_id, null);
+    assert.equal(env.adsDb.prepare('SELECT COUNT(*) AS c FROM campaigns WHERE source_ref = ?')
+      .get(`taobaobao-merchant-campaign-${badSlotDraft.data.id}`).c, 0);
 
-    const unrelatedTopic = await env.call('ads', '/api/campaigns', {
-      method: 'POST', token: advertiser, body: { ...base, topicId: 'finance' },
+    const unrelatedTopic = await env.call('taobaobao', '/api/merchant/campaigns', {
+      method: 'POST', token: merchant, body: { ...base, topicId: 'finance' },
     });
     assert.equal(unrelatedTopic.status, 400, '无关主题必须被服务端拒绝');
     assert.equal(unrelatedTopic.data.error.code, 'TOPIC_MISMATCH');
 
-    const good = await env.call('ads', '/api/campaigns', {
-      method: 'POST', token: advertiser, body: base,
+    const goodDraft = await env.call('taobaobao', '/api/merchant/campaigns', {
+      method: 'POST', token: merchant, body: base,
+    });
+    assert.equal(goodDraft.status, 200);
+    assert.equal(goodDraft.data.platformCampaignId, null);
+    const good = await env.call('taobaobao', `/api/merchant/campaigns/${goodDraft.data.id}/submit`, {
+      method: 'POST', token: merchant, body: {},
     });
     assert.equal(good.status, 200);
     assert.equal(good.data.topicId, 'tech', '主题来自绑定商品');
-    assert.equal(good.data.memberId, 'taobaobao');
-    assert.match(good.data.landingUrl, /\/products\/tb_p_003$/);
+    const platformCampaign = await env.call('ads', `/api/campaigns/${good.data.platformCampaignId}`, {
+      token: await env.adminLogin('admin'),
+    });
+    assert.equal(platformCampaign.data.memberId, 'taobaobao');
+    assert.equal(platformCampaign.data.topicId, 'tech');
+    assert.match(platformCampaign.data.landingUrl, /\/products\/tb_p_003$/);
   });
 });
 
@@ -689,7 +821,7 @@ test('未确认曝光与未点击归因都会释放对应预占；之后确认/�
   });
 });
 
-test('后台角色权限：广告投放商仅淘宝宝、广告位提供者仅本媒体、管理员全局', async () => {
+test('后台角色权限：电商会员账号只读、广告位提供者仅本媒体、管理员全局且不得直接创建广告', async () => {
   await withEnv(async (env) => {
     const admin = await env.adminLogin('admin');
     const advertiser = await env.adminLogin('advertiser');
@@ -713,6 +845,25 @@ test('后台角色权限：广告投放商仅淘宝宝、广告位提供者仅�
     const campaigns = await env.call('ads', '/api/campaigns', { token: advertiser });
     assert.equal(campaigns.status, 200);
     assert.ok(campaigns.data.items.every((item) => item.memberId === 'taobaobao'));
+    assert.ok(campaigns.data.items.every((item) =>
+      !item.permissions.canEdit && !item.permissions.canSubmit && !item.permissions.canPause));
+    const directDraft = await env.call('ads', '/api/campaigns', {
+      method: 'POST', token: advertiser, body: {},
+    });
+    assert.equal(directDraft.status, 403, '广告平台电商会员账号不得绕过淘宝宝直接创建广告');
+    assert.equal(directDraft.data.error.code, 'FORBIDDEN');
+    assert.equal((await env.call('ads', '/api/campaigns/1', {
+      method: 'PUT', token: advertiser, body: {},
+    })).status, 403);
+    assert.equal((await env.call('ads', '/api/campaigns/1/submit', {
+      method: 'POST', token: advertiser, body: {},
+    })).status, 403);
+    assert.equal((await env.call('ads', '/api/campaigns/1/pause', {
+      method: 'POST', token: advertiser, body: {},
+    })).status, 403);
+    assert.equal((await env.call('ads', '/api/campaigns', {
+      method: 'POST', token: admin, body: {},
+    })).status, 403, '平台管理员同样不是广告提交入口');
     assert.equal((await env.call('ads', '/api/admin/interest-profiles', { token: advertiser })).status, 403);
     assert.equal((await env.call('ads', '/api/admin/members', { token: pubBili })).status, 403);
     assert.equal((await env.call('ads', '/api/campaigns/1/review', {
@@ -812,6 +963,30 @@ test('广告服务停止时：媒体正文仍可访问，广告请求明确降�
       .get(created.data.product.productId);
     assert.equal(row.name, '断网时新增的商品');
     assert.equal(row.sync_status, 'failed');
+
+    const localDraft = await env.call('taobaobao', '/api/merchant/campaigns', {
+      method: 'POST', token: merchant,
+      body: {
+        name: '断网时保存的本地广告草稿', productId: TEST_PRODUCT_ID,
+        startAt: '2026-12-16', endAt: '2026-12-30', totalBudgetCents: 10000,
+        frequencyPerDay: 3, priority: 0.5,
+        creatives: [{ slotId: 'bilili_feed', title: '断网草稿', body: '广告平台不可用时仍先保存电商草稿。', ctaText: '去看看' }],
+      },
+    });
+    assert.equal(localDraft.status, 200, '广告平台不可用时商家仍可在淘宝宝保存广告草稿');
+    assert.equal(localDraft.data.reviewStatus, 'DRAFT');
+    assert.equal(localDraft.data.platformCampaignId, null);
+    const failedPush = await env.call('taobaobao', `/api/merchant/campaigns/${localDraft.data.id}/submit`, {
+      method: 'POST', token: merchant, body: {},
+    });
+    assert.equal(failedPush.status, 503);
+    assert.equal(failedPush.data.error.code, 'ADS_UNAVAILABLE');
+    const failedCampaign = env.sites.taobaobao.db
+      .prepare('SELECT review_status, push_error, platform_campaign_id FROM merchant_campaigns WHERE id = ?')
+      .get(localDraft.data.id);
+    assert.equal(failedCampaign.review_status, 'PUSH_FAILED');
+    assert.ok(failedCampaign.push_error.includes('广告服务'));
+    assert.equal(failedCampaign.platform_campaign_id, null);
   } finally {
     await env.close();
   }

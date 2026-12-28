@@ -138,7 +138,7 @@ function openLanding(url: string): void {
       <div v-if="!pending.length" class="surface-card queue-empty">
         <div class="empty-mark"><AdminIcon name="check" :size="30" /></div>
         <h2>审核队列是空的</h2>
-        <p>广告主提交新计划、修改已通过的计划或替换落地页后，会重新出现在这里。</p>
+        <p>淘宝宝电商系统统一推送新计划、修改已通过的计划或替换落地页后，会重新出现在这里。</p>
         <div class="empty-actions">
           <RouterLink to="/admin/campaigns" class="btn btn-primary">查看全部计划</RouterLink>
           <RouterLink to="/admin/lab" class="btn">去投放实验室</RouterLink>
@@ -293,7 +293,7 @@ function openLanding(url: string): void {
               </label>
             </div>
             <div v-else class="modal-body">
-              <p class="modal-copy">驳回后广告主可以修改素材与落地页并重新提交。请写下具体原因，方便对方修改。</p>
+              <p class="modal-copy">驳回后淘宝宝商家的广告会回传为“已驳回”，商家可在淘宝宝修改素材与落地页，再由电商系统统一重新送审。请写下具体原因，方便对方修改。</p>
               <label class="field">
                 <span class="field-label">驳回原因（必填）</span>
                 <textarea

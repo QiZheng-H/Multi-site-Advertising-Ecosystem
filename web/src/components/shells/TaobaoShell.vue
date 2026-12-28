@@ -42,11 +42,12 @@ function topicRoute(topicId: string): string {
         <div class="tb-utility-left">
           <RouterLink to="/" class="is-current">淘宝宝首页</RouterLink>
           <RouterLink to="/merchant">商家中心</RouterLink>
+          <RouterLink to="/admin">商城管理</RouterLink>
           <RouterLink to="/">精选好物</RouterLink>
         </div>
         <div class="tb-utility-right">
           <span>课程演示商城 · 本地模拟数据</span>
-          <a :href="adsUrl('/admin/login')">广告平台后台</a>
+          <a :href="adsUrl('/admin/login')">平台审核后台</a>
         </div>
       </div>
     </div>
@@ -187,8 +188,8 @@ function topicRoute(topicId: string): string {
         <div>
           <h4>商家与规则</h4>
           <RouterLink to="/merchant">商家后台</RouterLink>
-          <a :href="adsUrl('/admin/login')">广告主登录</a>
-          <a :href="adsUrl('/admin/login')">广告位管理</a>
+          <RouterLink to="/admin">商城管理后台</RouterLink>
+          <a :href="adsUrl('/admin/login')">平台审核 / 广告位管理</a>
           <RouterLink to="/">精选好物</RouterLink>
         </div>
       </div>

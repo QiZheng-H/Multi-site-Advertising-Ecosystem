@@ -29,7 +29,10 @@ function wrapTitle(title) {
   if (rest) lines.push(rest);
   return lines.slice(0, 3);
 }
+let generatedCovers = 0;
+let generatedProducts = 0;
 for (const [i, item] of MEDIA_CONTENT.entries()) {
+  if (item.coverPath) continue;
   const tone = i % 6;
   const typeLabel = item.id.startsWith('bili_') ? 'bilili · 视频' : '微博博 · 图文';
   const titleLines = wrapTitle(item.title);
@@ -40,10 +43,13 @@ for (const [i, item] of MEDIA_CONTENT.entries()) {
   const subtitleY = titleLines.length === 1 ? 396 : 286 + (titleLines.length - 1) * 62 + 62;
   const wrappedSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${palettes[tone]}"/><stop offset="1" stop-color="${accents[tone]}" stop-opacity="0.55"/></linearGradient></defs><rect width="960" height="540" fill="url(#g)"/><circle cx="820" cy="100" r="150" fill="#fff" fill-opacity="0.18"/><circle cx="120" cy="480" r="190" fill="#fff" fill-opacity="0.16"/><text x="56" y="82" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="26" fill="#fff" fill-opacity="0.88">${esc(typeLabel)} · ${esc(item.category)}</text>${titleSvg}<text x="56" y="${subtitleY}" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="24" fill="#fff" fill-opacity="0.9">${esc(item.subtitle || item.author)}</text></svg>`;
   fs.writeFileSync(path.join(COVERS, `${item.id}.svg`), wrappedSvg);
+  generatedCovers += 1;
 }
 for (const [i, item] of PRODUCTS.entries()) {
+  if (item.imagePath && !item.imagePath.endsWith('.svg')) continue;
   const tone = i % 6;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="720" viewBox="0 0 960 720"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${palettes[tone]}"/><stop offset="1" stop-color="${accents[tone]}" stop-opacity="0.7"/></linearGradient></defs><rect width="960" height="720" fill="url(#g)"/><rect x="110" y="150" width="740" height="420" rx="36" fill="#fff" fill-opacity="0.22"/><text x="480" y="118" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="26" fill="#fff" fill-opacity="0.9">淘宝宝 · ${esc(item.category)}</text><text x="480" y="388" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="56" font-weight="700" fill="#ffffff">${esc(item.name)}</text><text x="480" y="468" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="30" fill="#fff" fill-opacity="0.92">¥${(item.priceCents / 100).toFixed(2)}</text></svg>`;
   fs.writeFileSync(path.join(PRODUCTS_DIR, `${item.productId}.svg`), svg);
+  generatedProducts += 1;
 }
-console.log(`generated ${MEDIA_CONTENT.length} covers and ${PRODUCTS.length} product images`);
+console.log(`generated ${generatedCovers} fallback covers and ${generatedProducts} fallback product images`);

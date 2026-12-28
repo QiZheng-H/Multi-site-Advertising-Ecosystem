@@ -94,7 +94,7 @@ async function switchAccount(): Promise<void> {
         <div class="visual-panel">
           <span class="panel-index">03</span>
           <strong>按角色授权</strong>
-          <small>广告投放商只看淘宝宝会员的计划，广告位提供者只看自己媒体站的汇总，管理员查看全局。</small>
+          <small>淘宝宝电商系统统一创建并推送广告；平台电商会员账号只读查看，广告位提供者只看本站，管理员查看全局。</small>
         </div>
       </div>
 
@@ -127,7 +127,7 @@ async function switchAccount(): Promise<void> {
         <template v-else>
           <div class="login-eyebrow">ADMIN &amp; OPERATIONS</div>
           <h2>登录联盟控制台</h2>
-          <p class="login-lead">系统管理员、广告投放商与广告位提供者用邮箱登录同一个后台入口，进入后会按账号角色展示不同的导航与数据范围。</p>
+          <p class="login-lead">平台管理员、淘宝宝电商会员（只读）与广告位提供者用邮箱登录同一个后台入口，进入后会按账号角色展示不同的导航与数据范围。</p>
 
           <div v-if="error" class="inline-error login-error">{{ error }}</div>
 

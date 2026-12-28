@@ -204,13 +204,13 @@ const roleLabel = computed(() => ROLE_LABELS[role.value] || '用户');
 
 const heading = computed(() => {
   if (role.value === 'admin') return '今日投放总览';
-  if (role.value === 'advertiser') return `${data.value?.organization?.name || '广告主'} · 投放概览`;
+  if (role.value === 'advertiser') return `${data.value?.organization?.name || '淘宝宝'} · 送审数据只读概览`;
   return `${data.value?.site?.name || '本站'} · 站长工作台`;
 });
 
 const insightText = computed(() => {
   if (role.value === 'admin') return '从请求、填充、曝光到扣费，所有数字都由服务端账本给出；所有金额统一按整数分记录。';
-  if (role.value === 'advertiser') return '你的计划只在审核通过、时间正确、预算与频次充足时才会被选中；每次有效曝光扣 2 分。';
+  if (role.value === 'advertiser') return '广告由淘宝宝电商系统统一创建、修改和送审；这里只读查看审核结果与投放数据。计划审核通过且预算、频次、时段满足条件时才会参与推荐。';
   return '这里只显示本站的汇总数据。媒体分成按站点每日有效花费的 70% 模拟，先汇总再取整到分。';
 });
 
@@ -281,8 +281,8 @@ onMounted(load);
           <RouterLink to="/admin/reviews" class="btn">审核队列</RouterLink>
         </template>
         <template v-else-if="role === 'advertiser'">
-          <RouterLink to="/admin/campaigns/new" class="btn btn-primary">
-            <AdminIcon name="plus" :size="16" /> 新建投放计划
+          <RouterLink to="/admin/campaigns" class="btn btn-primary">
+            <AdminIcon name="campaigns" :size="16" /> 查看送审计划
           </RouterLink>
           <RouterLink to="/admin/reports" class="btn">查看数据报表</RouterLink>
         </template>
@@ -416,7 +416,7 @@ onMounted(load);
                 <strong>{{ num('activeCampaignCount') }} 个</strong>
               </div>
             </div>
-            <RouterLink to="/admin/campaigns" class="side-link">管理我的计划 →</RouterLink>
+            <RouterLink to="/admin/campaigns" class="side-link">查看淘宝宝送审计划 →</RouterLink>
           </div>
         </section>
 
@@ -489,7 +489,7 @@ onMounted(load);
             <div v-else class="admin-empty">
               <AdminIcon name="check" :size="24" />
               <strong>审核队列是空的</strong>
-              <span>广告主提交新计划或修改已通过计划后，会出现在这里。</span>
+              <span>淘宝宝电商系统推送新计划或修改已通过计划后，会出现在这里。</span>
             </div>
           </div>
         </section>

@@ -41,8 +41,8 @@ const products = computed(() => {
 
 const heroProduct = computed(
   () =>
+    data.value?.products.find((product) => product.productId === 'tb_p_016') ||
     data.value?.products.find((product) => product.productId === 'tb_p_003') ||
-    data.value?.products.find((product) => product.topicId === 'tech') ||
     data.value?.products[0] ||
     null,
 );
@@ -215,9 +215,12 @@ function loginLink() {
           <p class="tb-user-note">
             {{ isReader
               ? '浏览商品详情后，兴趣会同步到 bilili 与微博博的广告推荐。可在右上角头像中管理个性化。'
-              : '当前为商家账号，可管理商品并提交商品推广计划。' }}
+              : user.role === 'merchant'
+                ? '当前为电商商家账号，可管理自己名下的商品并提交商品推广计划。'
+                : '当前为电商管理员账号，可维护本地账号与平台商品；广告投放由知投广告平台独立管理。' }}
           </p>
           <RouterLink v-if="user.role === 'merchant'" to="/merchant" class="tb-user-main-btn">进入商家后台</RouterLink>
+          <RouterLink v-else-if="user.role === 'admin'" to="/admin" class="tb-user-main-btn">进入电商管理后台</RouterLink>
         </template>
         <template v-else>
           <div class="tb-user-head">

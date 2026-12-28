@@ -72,6 +72,103 @@ const MIGRATIONS = [
       CREATE INDEX idx_products_status ON products (status);
     `,
   },
+  {
+    id: 'commerce_002_local_roles',
+    // Rebuilding `users` changes its CHECK constraint, so foreign-key
+    // enforcement must be disabled outside the migration transaction while
+    // `sessions` keeps pointing at the table name `users`.
+    disableForeignKeys: true,
+    sql: `
+      CREATE TABLE users_new (
+        local_user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        password_hash TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'reader'
+          CHECK (role IN ('reader', 'merchant', 'admin')),
+        global_uid INTEGER,
+        status TEXT NOT NULL DEFAULT 'active'
+          CHECK (status IN ('active', 'disabled')),
+        created_at TEXT NOT NULL
+      );
+
+      INSERT INTO users_new
+        (local_user_id, email, password_hash, display_name, role, global_uid, status, created_at)
+      SELECT local_user_id, email, password_hash, display_name, role, global_uid, 'active', created_at
+      FROM users;
+
+      DROP TABLE users;
+      ALTER TABLE users_new RENAME TO users;
+
+      CREATE UNIQUE INDEX idx_users_global_uid ON users (global_uid) WHERE global_uid IS NOT NULL;
+      CREATE INDEX idx_users_role_status ON users (role, status);
+
+      ALTER TABLE products ADD COLUMN owner_user_id INTEGER;
+      CREATE INDEX idx_products_owner ON products (owner_user_id);
+
+      UPDATE products
+      SET owner_user_id = (
+        SELECT u.local_user_id FROM users u
+        WHERE u.role = 'merchant'
+        ORDER BY u.local_user_id
+        LIMIT 1
+      )
+      WHERE owner_user_id IS NULL
+        AND EXISTS (SELECT 1 FROM users WHERE role = 'merchant');
+
+      CREATE TABLE admin_audit_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        actor_user_id INTEGER,
+        actor_name TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_admin_audit_created ON admin_audit_logs (created_at DESC, id DESC);
+    `,
+  },
+  {
+    id: 'commerce_003_merchant_campaigns',
+    sql: `
+      -- Taobaobao is the merchant-facing ad system and the only submission
+      -- channel. Ads platform ids are linked after a successful unified push.
+      CREATE TABLE merchant_campaigns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner_user_id INTEGER NOT NULL REFERENCES users(local_user_id) ON DELETE CASCADE,
+        platform_campaign_id INTEGER UNIQUE,
+        name TEXT NOT NULL,
+        product_id TEXT NOT NULL REFERENCES products(product_id),
+        topic_id TEXT NOT NULL,
+        start_at TEXT NOT NULL,
+        end_at TEXT NOT NULL,
+        total_budget_cents INTEGER NOT NULL CHECK (total_budget_cents >= 0),
+        frequency_per_day INTEGER NOT NULL CHECK (frequency_per_day BETWEEN 1 AND 50),
+        priority REAL NOT NULL CHECK (priority >= 0 AND priority <= 1),
+        creatives_json TEXT NOT NULL,
+        review_status TEXT NOT NULL CHECK (
+          review_status IN ('DRAFT', 'PUSHING', 'PUSH_FAILED', 'PENDING_REVIEW', 'APPROVED', 'REJECTED')
+        ),
+        rejection_note TEXT,
+        push_error TEXT,
+        submitted_at TEXT,
+        approved_at TEXT,
+        platform_updated_at TEXT,
+        platform_review_revision INTEGER NOT NULL DEFAULT 0,
+        platform_snapshot_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK (end_at > start_at)
+      );
+      CREATE INDEX idx_merchant_campaigns_owner
+        ON merchant_campaigns (owner_user_id, updated_at DESC, id DESC);
+      CREATE INDEX idx_merchant_campaigns_status
+        ON merchant_campaigns (review_status, updated_at DESC);
+      CREATE INDEX idx_merchant_campaigns_product
+        ON merchant_campaigns (product_id);
+    `,
+  },
 ];
 
 export function openDatabase(filename) {
@@ -94,6 +191,12 @@ export function migrate(db) {
   const applied = new Set(db.prepare('SELECT id FROM schema_migrations').all().map((row) => row.id));
   for (const migration of MIGRATIONS) {
     if (applied.has(migration.id)) continue;
+    let foreignKeysWereOn = false;
+    if (migration.disableForeignKeys) {
+      foreignKeysWereOn = Boolean(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys);
+      // SQLite ignores this PRAGMA inside a transaction, so it must run before BEGIN.
+      db.exec('PRAGMA foreign_keys = OFF');
+    }
     db.exec('BEGIN IMMEDIATE');
     try {
       db.exec(migration.sql);
@@ -105,6 +208,10 @@ export function migrate(db) {
     } catch (error) {
       db.exec('ROLLBACK');
       throw error;
+    } finally {
+      if (migration.disableForeignKeys) {
+        db.exec(`PRAGMA foreign_keys = ${foreignKeysWereOn ? 'ON' : 'OFF'}`);
+      }
     }
   }
 }

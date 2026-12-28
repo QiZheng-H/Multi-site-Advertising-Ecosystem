@@ -9,6 +9,7 @@ export const DEV_SITE_KEYS = Object.freeze({
 });
 
 export const DEV_EMAIL_HASH_SECRET = 'dev-email-hash-secret-change-me';
+export const DEV_REVIEW_CALLBACK_SECRET = 'dev-ads-review-callback-secret-change-me';
 
 /** The three member sites of the ads platform (ads itself is not a member). */
 export const SITE_IDS = Object.freeze(['taobaobao', 'bilili', 'weibobo']);

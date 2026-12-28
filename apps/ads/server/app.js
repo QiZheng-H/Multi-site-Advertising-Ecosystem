@@ -186,7 +186,10 @@ function isSpaPath(pathname) {
 }
 
 function registerRoutes(router, services, config) {
-  const { auth, identity, interest, campaigns, ads, reports, catalog, admin, contentRef, siteAuth, products } = services;
+  const {
+    auth, identity, interest, campaigns, ads, reports, catalog, admin,
+    contentRef, siteAuth, products, reviewNotifications,
+  } = services;
   const memberFromRequest = (req) => siteAuth.authenticate(req.headers['x-site-id'], req.headers['x-site-key']);
   const siteIdOf = (req) => memberFromRequest(req).memberId;
   const memberSessionOf = (req) => {
@@ -318,9 +321,17 @@ function registerRoutes(router, services, config) {
   router.add('POST', '/api/campaigns/:campaignId/resume', ({ session, params, body }) =>
     campaigns.setPaused(session, Number(params.campaignId), { ...body, paused: false }),
   );
-  router.add('POST', '/api/campaigns/:campaignId/review', ({ session, params, body }) =>
-    campaigns.reviewCampaign(session, Number(params.campaignId), body),
-  );
+  router.add('POST', '/api/campaigns/:campaignId/review', async ({ session, params, body }) => {
+    const reviewed = campaigns.reviewCampaign(session, Number(params.campaignId), body);
+    try {
+      reviewNotifications.enqueue(reviewed);
+      await reviewNotifications.deliverPending({ campaignId: reviewed.id });
+    } catch (error) {
+      // The review decision remains committed; the outbox timer retries the callback.
+      console.error('[review-callback] 审核结果回调淘宝宝失败', error);
+    }
+    return reviewed;
+  });
   router.add('GET', '/api/reports', ({ session, query }) => reports.report(session, query));
   router.add('GET', '/api/admin/lab-options', ({ session }) => admin.labOptions(session));
   router.add('POST', '/api/admin/preview', ({ session, body }) => ads.preview(session, body));

@@ -75,7 +75,7 @@ export function createAuthService({ db, config, now }) {
       throw forbidden('当前账号不能登录管理后台');
     }
     if (userRow.role === 'advertiser' && userRow.member_kind !== 'ecommerce') {
-      throw forbidden('广告投放商必须绑定电商会员淘宝宝');
+      throw forbidden('电商广告会员必须绑定电商会员淘宝宝');
     }
     if (userRow.role === 'publisher' && userRow.member_kind !== 'media') {
       throw forbidden('广告位提供者必须绑定媒体会员');

@@ -106,17 +106,19 @@
 - 点击：必须先确认曝光，且在曝光后 `CLICK_ATTRIBUTION_SECONDS` 内；未曝光先点击 `409 NOT_IMPRESSED`，超出归因窗口 `410 AD_EXPIRED`。首次有效点击产生一条点击账本；重复点击返回原落地地址、`chargedCents:0`。点击不增加频次。
 - 每次决策预占曝光价 + 点击价与 1 次频次；曝光确认后只释放曝光预占并保留点击预占；未点击到归因截止释放点击预占。
 
-### 2.4 会员端广告计划接口（供淘宝宝商家后台）
+### 2.4 会员端广告计划接口（仅淘宝宝服务器调用）
+
+这些接口只识别 `X-Site-Id: taobaobao` + `X-Site-Key`，由淘宝宝 BFF 在商家提交时统一调用；浏览器不接触站点密钥。广告平台后台的 `admin` / `advertiser` Bearer 会话不能调用这些接口来提交广告（会员接口不读取 Bearer 会话）。后台 `POST/PUT /api/campaigns...` 对 `advertiser` 和 `admin` 均返回 `403 FORBIDDEN`，`advertiser` 仅保留计划/报表只读权限。
 
 | 方法 / 路径 | 作用 |
 | --- | --- |
 | `GET /api/member/campaigns` | 淘宝宝会员名下的计划列表 |
 | `GET /api/member/campaigns/:id` | 计划详情（含素材、审核记录） |
-| `POST /api/member/campaigns` | 创建草稿；body 见下 |
+| `POST /api/member/campaigns` | 创建平台草稿；body 见下，可带 `sourceRef` 做推送幂等 |
 | `PUT /api/member/campaigns/:id` | 修改草稿/被驳回计划；修改已通过计划自动重新送审 |
 | `POST /api/member/campaigns/:id/submit` | 提交审核 |
 
-广告计划请求体（两个入口共用语义）：
+广告平台收到的规范化请求体（商家只面对淘宝宝本地接口，不直接调用此接口）：
 
 ```json
 {
@@ -144,6 +146,8 @@
 - 每个 `slotId` 必须是有效媒体会员广告位；同一计划同一广告位最多一条素材。
 - 预算至少覆盖 `impressionPriceCents + clickPriceCents`（默认 22 分）；否则 `BUDGET_TOO_LOW`。
 - 状态机：`DRAFT → PENDING_REVIEW → APPROVED | REJECTED`；`APPROVED` 可暂停/恢复；修改已通过计划自动回到 `PENDING_REVIEW`。
+- `sourceRef` 唯一（`member_id + source_ref`）：淘宝宝重试同一广告单时返回原平台计划，不重复创建；`reviewRevision` 在提交/撤回/审核等状态变化时递增，随计划序列化返回并用于回调防乱序。
+- 审核（`POST /api/campaigns/:id/review`）成功后会写入 `campaign_review_callbacks` 出站队列，并尝试 `POST <淘宝宝>/api/internal/ad-review-events`，body `{eventId,campaign}`，头 `X-Review-Callback-Key: ADS_REVIEW_CALLBACK_SECRET`；失败由 ads 定时任务退避重试。回调不携带站点密钥，超时/失败不回滚审核结果。
 
 ## 3. 后台接口（Bearer admin session）
 
@@ -178,12 +182,12 @@
 
 | 方法 / 路径 | 角色 | 说明 |
 | --- | --- | --- |
-| `GET /api/campaigns` | admin / advertiser | admin 可筛选 `memberId/productId/status/q`；advertiser 固定 `taobaobao` |
-| `POST /api/campaigns` | advertiser | 创建草稿（与淘宝宝会员接口同一校验） |
-| `GET /api/campaigns/:id` | admin / advertiser | 详情（含 `creatives`、`reviews`、`permissions`） |
-| `PUT /api/campaigns/:id` | advertiser | 修改计划；已通过计划自动重新送审 |
-| `POST /api/campaigns/:id/submit` | advertiser | 提交审核 |
-| `POST /api/campaigns/:id/pause` / `resume` | admin / advertiser | 暂停/恢复已通过计划 |
+| `GET /api/campaigns` | admin / advertiser | admin 可筛选 `memberId/productId/status/q`；advertiser 固定 `taobaobao`，只读 |
+| `GET /api/campaigns/:id` | admin / advertiser | 详情（含 `creatives`、`reviews`、`permissions`）；advertiser 的 `permissions` 全部为 false，只读 |
+| `POST /api/campaigns` | —（后台调用 403） | 不提供后台创建入口：后台会话一律 `403 FORBIDDEN`。广告只由淘宝宝 BFF 调 `/api/member/campaigns` 创建 |
+| `PUT /api/campaigns/:id` | —（后台调用 403） | 同上，`403 FORBIDDEN`；修改只能由淘宝宝电商系统统一推送 |
+| `POST /api/campaigns/:id/submit` | —（后台调用 403） | 同上，`403 FORBIDDEN` |
+| `POST /api/campaigns/:id/pause` / `resume` | admin | 暂停/恢复已通过计划；`advertiser` 调用返回 403 |
 | `POST /api/campaigns/:id/review` | admin | body `{decision:"APPROVE"|"REJECT",note?}`；驳回必须 note |
 | `GET /api/reports` | admin / advertiser / publisher | 查询参数 `from,to,groupBy,siteId,memberId,slotId,campaignId,topicId` |
 | `GET /api/admin/reconcile` | admin | 预算/两类预占/账本对账 |
@@ -212,7 +216,7 @@
 | `GET` | `/api/products/:productId` | 商品详情（本地库） |
 | `POST` | `/api/auth/guest` / `login` / `logout`；`GET /api/auth/me` | 本地会话；登录 body `{site:"taobaobao",email,password}` |
 | `POST` | `/api/products/:productId/view` | body `{eventId,occurredAt?}`；BFF 注入 localUserId 与当前 consentVersion，调 ads `POST /api/product-events`；ads 不可用返回 `{degraded:true}` 不阻断页面 |
-| `GET` | `/api/me/interest`；`PUT /api/me/personalization` | 转给 ads；返回本地用户设置 |
+| `GET` | `/api/me/interest`；`PUT /api/me/personalization` | 仅 `reader`，转给 ads；返回本地用户设置 |
 
 ### 4.2 淘宝宝商家后台（需要本地 `role=merchant` 会话）
 
@@ -224,13 +228,35 @@
 | `POST` | `/api/merchant/products/:productId/status` | body `{status:"active"|"inactive"}`；上下架并同步 |
 | `POST` | `/api/merchant/products/:productId/sync` | 重试同步 |
 | `GET` | `/api/merchant/options` | 主题、广告位、计费/权重（来自 ads） |
-| `GET/POST` | `/api/merchant/campaigns` | 转发 ads 会员接口 |
-| `GET/PUT` | `/api/merchant/campaigns/:id` | 转发 ads 会员接口 |
-| `POST` | `/api/merchant/campaigns/:id/submit` | 转发提交审核 |
+| `GET/POST` | `/api/merchant/campaigns` | 本地广告单列表；POST 只保存 `merchant_campaigns` 草稿，不调用 ads |
+| `GET/PUT` | `/api/merchant/campaigns/:id` | 本地广告单详情/编辑（`id` 为淘宝宝广告单号，不是平台计划号）；编辑已通过计划会由 BFF 推送平台重审 |
+| `POST` | `/api/merchant/campaigns/:id/submit` | 淘宝宝校验后统一推送 ads（带 `sourceRef` 创建/更新/提交），回写 `platformCampaignId` 与平台审核版本；ads 不可用时返回 503 并保存 `PUSH_FAILED`，可重试 |
+| `POST` | `/api/internal/ad-review-events` | ads 审核回调内部接口；校验 `X-Review-Callback-Key`，body `{eventId,campaign}`；按 `platformCampaignId` 定位本地广告单，`reviewRevision` 乱序丢弃/重复幂等 |
 
 同步失败时本地保存仍成功，响应 `synced:false`、`error`，商品 `syncStatus=failed`、`syncError`、`syncedAt`。未同步成功或已下架商品不能创建/提交广告。
 
-### 4.3 bilili / 微博博
+商品和广告单带 `owner_user_id` 归属；商家只能读写自己名下商品和广告单，`/api/merchant/campaigns` 只返回自己的广告单，创建/详情/修改/提交其他商家的商品或广告单返回 `403` / `404`。广告单响应含：`id`（电商广告单号）、`platformCampaignId`（未推送为 null）、`reviewStatus`（电商侧 `DRAFT|PUSHING|PUSH_FAILED|PENDING_REVIEW|APPROVED|REJECTED`）、`reviewRevision`、`pushError`、`rejectionNote`、`platformUpdatedAt` 和平台最新预算/花费快照。电商管理员操作见 4.3。
+
+### 4.3 淘宝宝电商管理员后台（需要本地 `role=admin` 会话）
+
+所有接口都要求淘宝宝本地 `role=admin`；`reader` / `merchant` 返回 `403 FORBIDDEN`，未登录返回 `401 UNAUTHORIZED`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/overview` | 账号/商品统计、主题分布、最近账号、最近管理日志 |
+| `GET` | `/api/admin/users?role=&status=&q=` | 本地账号列表（含角色/状态/商家商品数）与全量计数 |
+| `POST` | `/api/admin/users` | 新建 `{role:"reader"|"merchant"|"admin",displayName,email,password}`；密码 6–128 位，邮箱本地唯一 |
+| `PATCH` | `/api/admin/users/:id` | 仅修改 `{displayName}`；角色与邮箱创建后不可改 |
+| `POST` | `/api/admin/users/:id/status` | `{status:"active"|"disabled"}`；停用同时删除该账号全部本地会话 |
+| `POST` | `/api/admin/users/:id/reset-password` | `{password}`；重置并注销该账号全部本地会话 |
+| `GET` | `/api/admin/products?status=&topicId=&q=` | 全部商品，附商家归属 `ownerName/ownerEmail`、状态与同步状态 |
+| `POST` | `/api/admin/products/:productId/status` | `{status:"active"|"inactive"}`；先改本地商品，再同步 ads `product_ref` |
+| `POST` | `/api/admin/products/:productId/sync` | 重试商品同步（与商家同步同一逻辑） |
+| `GET` | `/api/admin/audit-logs?limit=` | 最近管理员操作（默认 100，最多 200） |
+
+账号启停/重置密码/新建/改名和商品治理都会写入 `admin_audit_logs`。管理员不能停用自己、不能重置自己的密码；不能停用最后一个启用的电商管理员。账号管理的 `status=disabled` 会让 `/api/auth/login` 返回 `403 ACCOUNT_DISABLED`，并让已有 token 立即失效。角色/权限详见 [SHOP-ADMIN.md](SHOP-ADMIN.md)。
+
+### 4.4 bilili / 微博博
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -250,8 +276,8 @@
 | HTTP | code | 场景 |
 | ---: | --- | --- |
 | 400 | `INVALID_INPUT` / `INVALID_TOPIC` / `TOPIC_MISMATCH` / `INVALID_SLOT` / `INVALID_PRODUCT` / `BUDGET_TOO_LOW` / `INVALID_LANDING_URL` | 请求校验失败 |
-| 401 | `INVALID_SITE_KEY` / `UNAUTHORIZED` / `INVALID_CREDENTIALS` | 站点密钥/会话无效 |
-| 403 | `FORBIDDEN` / `MEMBER_DISABLED` | 角色或会员范围越权；会员被停用 |
+| 401 | `INVALID_SITE_KEY` / `UNAUTHORIZED` / `INVALID_CREDENTIALS` / 审核回调密钥无效 | 站点密钥/会话/回调密钥无效 |
+| 403 | `FORBIDDEN` / `MEMBER_DISABLED` / `ACCOUNT_DISABLED` | 角色或会员范围越权；会员被停用；淘宝宝本地账号被管理员停用 |
 | 404 | `NOT_FOUND` | 对象不存在；旧接口已删除也返回 404 |
-| 409 | `IDENTITY_CONFLICT` / `IDENTITY_NOT_LINKED` / `EVENT_ID_CONFLICT` / `STALE_CONSENT_VERSION` / `DELIVERY_EXPIRED` / `NOT_IMPRESSED` / `ALREADY_PENDING` / `NOT_PENDING` / `BUDGET_BELOW_COMMITTED` / `PRODUCT_INACTIVE` | 身份、幂等、状态机、并发冲突 |
+| 409 | `IDENTITY_CONFLICT` / `IDENTITY_NOT_LINKED` / `EVENT_ID_CONFLICT` / `STALE_CONSENT_VERSION` / `DELIVERY_EXPIRED` / `NOT_IMPRESSED` / `ALREADY_PENDING` / `ALREADY_PUSHING` / `NOT_PENDING` / `BUDGET_BELOW_COMMITTED` / `PRODUCT_INACTIVE` / `PRODUCT_NOT_SYNCED` / `CAMPAIGN_IN_REVIEW` / `EMAIL_TAKEN` | 身份、幂等、状态机、并发冲突；本地邮箱已存在 |
 | 410 | `AD_EXPIRED` | 点击超出归因窗口或投放已过期 |

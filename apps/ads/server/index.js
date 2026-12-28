@@ -48,6 +48,18 @@ const sessionTimer = setInterval(() => {
 }, 60 * 60 * 1000);
 sessionTimer.unref();
 
+const reviewCallbackTimer = setInterval(async () => {
+  try {
+    const result = await services.reviewNotifications.deliverPending();
+    if (result.delivered > 0 || result.failed > 0) {
+      console.log(`[review-callback] 已回调淘宝宝 ${result.delivered} 条审核结果，失败 ${result.failed} 条`);
+    }
+  } catch (error) {
+    console.error('[review-callback] 重试审核结果回调失败', error);
+  }
+}, config.reviewCallbackIntervalMs);
+reviewCallbackTimer.unref();
+
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {
     console.error(`端口 ${config.port} 已被占用。请设置 PORT 环境变量或关闭占用进程后重试。`);
@@ -75,6 +87,7 @@ function shutdown(signal) {
   console.log(`\n[${signal}] 正在关闭 ads…`);
   clearInterval(releaseTimer);
   clearInterval(sessionTimer);
+  clearInterval(reviewCallbackTimer);
   server.close(() => {
     try {
       db.close();

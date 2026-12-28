@@ -53,14 +53,14 @@ const visibleContent = computed(() => {
   return list;
 });
 
-const heroItems = computed(() => visibleContent.value.slice(0, 3));
-const hero = computed(() => heroItems.value[0] || null);
-const sideHeroes = computed(() =>
-  visibleContent.value
-    .slice(1)
-    .sort((a, b) => a.title.length - b.title.length)
-    .slice(0, 2),
+const hero = computed(
+  () => visibleContent.value.find((item) => item.id.startsWith('bili_0_')) || visibleContent.value[0] || null,
 );
+const sideHeroes = computed(() => {
+  const source = visibleContent.value.filter((item) => item.id !== hero.value?.id);
+  const curated = source.filter((item) => item.id.startsWith('bili_0_'));
+  return (curated.length ? curated : source).slice(0, 2);
+});
 const adContentId = computed(() => visibleContent.value[0]?.id || '');
 const topicInfo = computed(() => data.value?.topics.find((topic) => topic.id === topicId.value) || null);
 const pageTitle = computed(() => {
@@ -152,6 +152,10 @@ function topicRoute(id: string): string {
 function clearSearch(): void {
   void router.push(topicId.value ? topicRoute(topicId.value) : '/');
 }
+
+function isPhotoCover(item: ContentSummary): boolean {
+  return item.id.startsWith('bili_0_');
+}
 </script>
 
 <template>
@@ -182,6 +186,10 @@ function clearSearch(): void {
           <RouterLink :to="SITE_CONFIG.bilili.contentRoute(hero)" class="bili-hero-main" :aria-label="hero.title">
             <img :src="hero.coverUrl" :alt="hero.title" />
             <span class="bili-hero-badge">今日推荐</span>
+            <span v-if="isPhotoCover(hero)" class="bili-hero-caption">
+              <strong>{{ hero.title }}</strong>
+              <small>{{ hero.subtitle || hero.category }} · {{ authorOf(hero) }}</small>
+            </span>
             <span class="bili-hero-cta">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z" /></svg>
               立即观看
@@ -196,6 +204,7 @@ function clearSearch(): void {
               :aria-label="item.title"
             >
               <img :src="item.coverUrl" :alt="item.title" />
+              <strong v-if="isPhotoCover(item)" class="bili-hero-side-title">{{ item.title }}</strong>
               <span>{{ item.category }}</span>
             </RouterLink>
           </div>
@@ -419,6 +428,35 @@ function clearSearch(): void {
   backdrop-filter: blur(6px);
 }
 
+.bili-hero-caption {
+  position: absolute;
+  bottom: 38px;
+  left: 22px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(690px, calc(100% - 170px));
+  color: #ffffff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.bili-hero-caption strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: clamp(20px, 2.15vw, 30px);
+  font-weight: 800;
+  line-height: 1.32;
+  letter-spacing: -0.015em;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.bili-hero-caption small {
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 12px;
+}
+
 .bili-hero-cta {
   position: absolute;
   right: 16px;
@@ -471,6 +509,23 @@ function clearSearch(): void {
   background: rgba(255, 255, 255, 0.9);
   color: #333333;
   font-size: 10px;
+}
+
+.bili-hero-side-title {
+  position: absolute;
+  right: 14px;
+  bottom: 32px;
+  left: 14px;
+  z-index: 2;
+  display: -webkit-box;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-shadow: 0 2px 7px rgba(0, 0, 0, 0.55);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .bili-channel-section {
@@ -1211,6 +1266,20 @@ function clearSearch(): void {
     bottom: 9px;
     padding: 5px 9px;
     font-size: 10px;
+  }
+
+  .bili-hero-caption {
+    bottom: 30px;
+    left: 13px;
+    width: calc(100% - 105px);
+  }
+
+  .bili-hero-caption strong {
+    font-size: 18px;
+  }
+
+  .bili-hero-caption small {
+    display: none;
   }
 }
 

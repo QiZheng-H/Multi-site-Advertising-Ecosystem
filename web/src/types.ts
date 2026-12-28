@@ -10,6 +10,7 @@ export interface User {
   displayName: string;
   role: Role;
   roleLabel: string;
+  status?: 'active' | 'disabled';
   organizationId?: string | null;
   organizationName?: string | null;
   siteId?: string | null;
@@ -73,6 +74,7 @@ export interface ProductInfo {
   status: 'active' | 'inactive';
   syncedAt?: string;
   updatedAt?: string;
+  ownerUserId?: number | null;
   [key: string]: unknown;
 }
 

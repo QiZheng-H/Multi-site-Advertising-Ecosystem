@@ -58,6 +58,38 @@ export function createContentRouter(site: ContentSite) {
       meta: { context: site },
       children: contentRoutes(site).map((route) => ({ ...route, meta: { ...route.meta, context: site } })),
     },
+    ...(site === 'taobaobao'
+      ? [
+          {
+            path: '/admin',
+            component: () => import('./sites/taobaobao/TaobaoAdmin.vue'),
+            meta: { context: site, title: '电商管理后台 · 淘宝宝' },
+            redirect: '/admin/overview',
+            children: [
+              {
+                path: 'overview',
+                component: () => import('./sites/taobaobao/admin/AdminOverview.vue'),
+                meta: { context: site, title: '管理概览 · 淘宝宝', adminTitle: '管理概览' },
+              },
+              {
+                path: 'users',
+                component: () => import('./sites/taobaobao/admin/AdminUsers.vue'),
+                meta: { context: site, title: '账号管理 · 淘宝宝', adminTitle: '账号管理' },
+              },
+              {
+                path: 'products',
+                component: () => import('./sites/taobaobao/admin/AdminProducts.vue'),
+                meta: { context: site, title: '商品管理 · 淘宝宝', adminTitle: '商品管理' },
+              },
+              {
+                path: 'logs',
+                component: () => import('./sites/taobaobao/admin/AdminLogs.vue'),
+                meta: { context: site, title: '管理日志 · 淘宝宝', adminTitle: '管理日志' },
+              },
+            ],
+          },
+        ]
+      : []),
     {
       path: '/:pathMatch(.*)*',
       component: () => import('./components/NotFound.vue'),
@@ -74,6 +106,16 @@ export function createContentRouter(site: ContentSite) {
     },
   });
   installContentGuard(router, site);
+  if (site === 'taobaobao') {
+    router.beforeEach((to) => {
+      if (!to.path.startsWith('/admin')) return true;
+      const session = currentSession('taobaobao');
+      if (!session?.user) {
+        return { path: '/login', query: { redirect: to.fullPath } };
+      }
+      return true;
+    });
+  }
   afterEachTitle(router);
   return router;
 }
@@ -99,19 +141,9 @@ export function createAdsRouter() {
           meta: { title: '计划与素材', roles: ['admin', 'advertiser'] },
         },
         {
-          path: 'campaigns/new',
-          component: () => import('./admin/CampaignForm.vue'),
-          meta: { title: '新建投放计划', roles: ['advertiser'] },
-        },
-        {
           path: 'campaigns/:campaignId',
           component: () => import('./admin/CampaignDetail.vue'),
           meta: { title: '计划详情', roles: ['admin', 'advertiser'] },
-        },
-        {
-          path: 'campaigns/:campaignId/edit',
-          component: () => import('./admin/CampaignForm.vue'),
-          meta: { title: '编辑投放计划', roles: ['advertiser'] },
         },
         {
           path: 'reviews',

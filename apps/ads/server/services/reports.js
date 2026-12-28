@@ -80,8 +80,8 @@ export function createReportService({ db, config, now }) {
       memberId = session.user.memberId;
     }
     if (session.user.role === 'advertiser') {
-      if (session.user.memberId !== 'taobaobao') throw forbidden('广告投放商必须绑定淘宝宝会员');
-      if (memberId && memberId !== 'taobaobao') throw forbidden('广告投放商只能查看淘宝宝会员的投放数据');
+      if (session.user.memberId !== 'taobaobao') throw forbidden('电商广告会员必须绑定淘宝宝会员');
+      if (memberId && memberId !== 'taobaobao') throw forbidden('电商广告会员只能查看淘宝宝会员的投放数据');
       memberId = 'taobaobao';
     }
     if (memberId) {

@@ -98,6 +98,26 @@ watch(
             <span>跨站个性化{{ user.personalizationEnabled ? '已开启' : '未开启' }}</span>
           </div>
           <div class="account-divider" />
+          <RouterLink
+            v-if="user.role === 'admin'"
+            to="/admin"
+            class="account-item"
+            role="menuitem"
+            @click="open = false"
+          >
+            <span>电商管理后台</span>
+            <span class="item-arrow">→</span>
+          </RouterLink>
+          <RouterLink
+            v-else-if="user.role === 'merchant'"
+            to="/merchant"
+            class="account-item"
+            role="menuitem"
+            @click="open = false"
+          >
+            <span>商家后台</span>
+            <span class="item-arrow">→</span>
+          </RouterLink>
           <button v-if="user.role === 'reader'" type="button" class="account-item" role="menuitem" @click="openPreferences">
             <span>跨站个性化设置</span>
             <span class="item-arrow">→</span>
